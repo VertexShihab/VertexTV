@@ -186,24 +186,24 @@ test('HLS buffer presets: smooth cushion first frame (round29)', async () => {
   eq(hls.instances[0].config, { ...common,
     maxBufferLength: 60, maxMaxBufferLength: 120,
     maxBufferSize: 90 * 1000 * 1000, liveSyncDuration: 16,
-    fragLoadingTimeOut: 8000, fragLoadingRetryDelay: 400,
-    manifestLoadingTimeOut: 6000, levelLoadingTimeOut: 6000,
+    fragLoadingTimeOut: 20000, fragLoadingRetryDelay: 400,
+    manifestLoadingTimeOut: 10000, levelLoadingTimeOut: 10000,
     manifestLoadingRetryDelay: 400, levelLoadingRetryDelay: 400 });
   store.set('vertex.bufferPref', 'low');
   await P._attachHls('u2', 1);
   eq(hls.instances[1].config, { ...common,
     maxBufferLength: 30, maxMaxBufferLength: 60,
     maxBufferSize: 30 * 1000 * 1000, liveSyncDuration: 14,
-    fragLoadingTimeOut: 8000, fragLoadingRetryDelay: 400,
-    manifestLoadingTimeOut: 6000, levelLoadingTimeOut: 6000,
+    fragLoadingTimeOut: 20000, fragLoadingRetryDelay: 400,
+    manifestLoadingTimeOut: 10000, levelLoadingTimeOut: 10000,
     manifestLoadingRetryDelay: 400, levelLoadingRetryDelay: 400 });
   store.set('vertex.bufferPref', 'high');
   await P._attachHls('u3', 1);
   eq(hls.instances[2].config, { ...common,
     maxBufferLength: 90, maxMaxBufferLength: 180,
     maxBufferSize: 120 * 1000 * 1000, liveSyncDuration: 24,
-    fragLoadingTimeOut: 8000, fragLoadingRetryDelay: 400,
-    manifestLoadingTimeOut: 6000, levelLoadingTimeOut: 6000,
+    fragLoadingTimeOut: 20000, fragLoadingRetryDelay: 400,
+    manifestLoadingTimeOut: 10000, levelLoadingTimeOut: 10000,
     manifestLoadingRetryDelay: 400, levelLoadingRetryDelay: 400 });
   store.set('vertex.bufferPref', 'nonsense');
   assert.equal(P._bufferPref(), 'balanced', 'unknown pref falls back to balanced');

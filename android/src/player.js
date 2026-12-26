@@ -358,7 +358,8 @@
     _toastTimer: null,
     _seekGuard: null,
     _recoverInplace: 0,    // in-place retries used this budget
-    _recoverReresolve: 0,  // full re-resolve retries used this budget
+    _recoverReresolve: 0,
+    _tokenRefreshTried: false, // same-server fresh-token re-resolve tried this stall  // full re-resolve retries used this budget
     _recoverTimer: null,   // pending backoff timer (one at a time)
     _recoverSince: 0,      // performance.now() the budget window opened
     _recoverLastAt: 0,     // performance.now() of the last recovery action
@@ -1168,6 +1169,7 @@
     P._recoverToken++;
     P._recoverInplace = 0;
     P._recoverReresolve = 0;
+      P._tokenRefreshTried = false;
     P._recoverSince = 0;
     P._recoverLastAt = 0;
     P._recoveringLoad = false;
@@ -1283,6 +1285,15 @@
   P._escalateRecovery = function () {
     if (!P.ctx || _pHidden()) return;
     if (P._recoverBusy()) return;
+    // Mid-play stall after frames: signed segment/session tokens
+    // expire (~10 s on some hosts) while the server itself is fine
+    // — reopening the same server plays again. Refresh the token
+    // on the SAME server once before switching away.
+    if (P._framedThisLoad() && !P._tokenRefreshTried) {
+      P._tokenRefreshTried = true;
+      P._recoverReResolve();
+      return;
+    }
     if (P._failoverTried) P._failoverTried.add(P.ctx.streamIndex);
     if (P.ctx.streams[P.ctx.streamIndex]) P._markServerFailed(P.ctx.streams[P.ctx.streamIndex]);
     const next = P._nextAvailableStream(P.ctx.streamIndex);
@@ -2150,10 +2161,10 @@
       // seeds the ABR estimate (_raceAbrEstimate).
       const hlsConfig = {
         ...BUFFER_PRESETS[P._bufferPref()].hls,
-        fragLoadingTimeOut: 8000,
+        fragLoadingTimeOut: 20000,
         fragLoadingRetryDelay: 400,
-        manifestLoadingTimeOut: 6000,
-        levelLoadingTimeOut: 6000,
+        manifestLoadingTimeOut: 10000,
+        levelLoadingTimeOut: 10000,
         manifestLoadingRetryDelay: 400,
         levelLoadingRetryDelay: 400,
       };

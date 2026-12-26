@@ -1,4 +1,4 @@
-// Round 22 (v2.0.2 local): drastic Sofascore 403 reduction.
+// Round 22 (v2.0.3 local): drastic Sofascore 403 reduction.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -9,7 +9,7 @@ const app = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8').replace(/\r\n
 const html = fs.readFileSync(path.join(root, 'src/index.html'), 'utf8').replace(/\r\n/g, '\n');
 const conf = JSON.parse(fs.readFileSync(path.join(root, 'src-tauri/tauri.conf.json'), 'utf8').replace(/\r\n/g, '\n'));
 
-test('version 2.0.2 stamps', () => { assert.equal(conf.version, '2.0.2'); });
+test('version 2.0.3 stamps', () => { assert.equal(conf.version, '2.0.3'); });
 
 test('dead whole-sport never called, 21 essential club+national incl India/Bangladesh', () => {
   assert.doesNotMatch(rs, /sport\/football\/scheduled-events/);

@@ -1,4 +1,4 @@
-// Round 33 (v2.0.2 local): IPTV Option A (Android mirror) —
+// Round 33 (v2.0.3 local): IPTV Option A (Android mirror) —
 // playlists compact cards at the very top, URL one truncated
 // line, old page option buttons/heads removed, top-right 3-dot
 // dropdown carries New custom/M3U/Xtream + Custom playlists,
@@ -14,7 +14,7 @@ const css = fs.readFileSync(path.join(root, 'src/styles.css'), 'utf8').replace(/
 const js = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8').replace(/\r\n/g, '\n');
 const conf = JSON.parse(fs.readFileSync(path.join(root, 'src-tauri/tauri.conf.json'), 'utf8').replace(/\r\n/g, '\n'));
 
-test('version 2.0.2 stamps', () => { assert.equal(conf.version, '2.0.2'); });
+test('version 2.0.3 stamps', () => { assert.equal(conf.version, '2.0.3'); });
 
 test('3-dot menu top-right carries all four options', () => {
   assert.match(html, /id="iptvMenuWrap"/);

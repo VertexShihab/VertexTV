@@ -7728,7 +7728,20 @@ async function raceStreams(options, onProbe) {
   const workers = [];
   for (let i = 0; i < Math.min(concurrency, queue.length); i++) {
     workers.push((async () => {
-      while (queue.length) await attempt(queue.shift());
+      let bgQuietDone = false;
+      while (queue.length) {
+        if (winnerSettled && !bgQuietDone) {
+          bgQuietDone = true;
+          // Playback started: background probes must not steal its
+          // bandwidth (10s buffering report). Only 2 workers keep
+          // filling the panel, after a short quiet window.
+          if (i >= 2) return;
+          await new Promise((r) => setTimeout(r, 8000));
+          if (!queue.length) return;
+        }
+        if (winnerSettled && i >= 2) return;
+        await attempt(queue.shift());
+      }
     })());
   }
   if (!racers.length) pickWinner();

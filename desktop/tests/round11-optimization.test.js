@@ -22,8 +22,8 @@ test('dead/slow host remembered per session, preconnect on winner', () => {
   assert.match(app, /hostKnownDead\(o\)/);
 });
 test('hls.js fails fast instead of buffering on dead fragments', () => {
-  assert.match(player, /fragLoadingTimeOut: 8000/);
-  assert.match(player, /manifestLoadingTimeOut: 6000/);
+  assert.match(player, /fragLoadingTimeOut: 20000/);
+  assert.match(player, /manifestLoadingTimeOut: 10000/);
   assert.match(player, /fragLoadingMaxRetry: 4/);
   assert.match(player, /manifestLoadingMaxRetry: 2/);
 });

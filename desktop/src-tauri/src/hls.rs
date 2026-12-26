@@ -1303,7 +1303,7 @@ async fn serve_file(
         Ok(None) => (200, 0, len.saturating_sub(1)),
         Err(()) => {
             let head = format!(
-                "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Type: text/plain\r\nContent-Length: 0\r\nContent-Range: bytes */{len}\r\nConnection: keep-alive\r\nAccess-Control-Allow-Origin: *\r\n\r\n"
+                "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Type: text/plain\r\nContent-Length: 0\r\nContent-Range: bytes */{len}\r\nConnection: keep-alive\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\n\r\n"
             );
             stream
                 .write_all(head.as_bytes())
@@ -1325,7 +1325,7 @@ async fn serve_file(
     if status == 206 {
         head.push_str(&format!("Content-Range: bytes {start}-{end}/{len}\r\n"));
     }
-    head.push_str("Connection: keep-alive\r\nAccess-Control-Allow-Origin: *\r\n\r\n");
+    head.push_str("Connection: keep-alive\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\n\r\n");
     stream
         .write_all(head.as_bytes())
         .await
@@ -1379,7 +1379,7 @@ async fn respond(
         _ => "OK",
     };
     let head = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: keep-alive\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: keep-alive\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
         body.len()
     );
     stream
@@ -1424,7 +1424,7 @@ async fn respond_stream(
         head.push_str(&format!("Content-Range: {range}\r\n"));
     }
     head.push_str(
-        "Accept-Ranges: bytes\r\nConnection: keep-alive\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+        "Accept-Ranges: bytes\r\nConnection: keep-alive\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
     );
     stream
         .write_all(head.as_bytes())

@@ -1,4 +1,4 @@
-// Round 45 (v2.0.2 local): player loading states — first play
+// Round 45 (v2.0.3 local): player loading states — first play
 // circle+text until first presented frame, buffering after play
 // circle only, spinner never removed before video (manifest /
 // canplay do not clear it). PiP/mini/fullscreen/multi-view audited.
@@ -54,8 +54,8 @@ test('multi-view: waiting after play circle only, first load text', () => {
   assert.match(mv, /addEventListener\('waiting', function \(\) \{\n      \/\/ Buffering after play: circle only/);
 });
 
-test('version 2.0.2 stamps', () => {
+test('version 2.0.3 stamps', () => {
   const conf = JSON.parse(src('../src-tauri/tauri.conf.json'));
-  assert.equal(conf.version, '2.0.2');
-  assert.match(src('index.html'), /2\.0\.2/);
+  assert.equal(conf.version, '2.0.3');
+  assert.match(src('index.html'), /2\.0\.3/);
 });
