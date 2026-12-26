@@ -2,8 +2,8 @@
  *
  * Ported from AniFam's updater (round 27 protections): the Rust
  * `check_update` command asks the public GitHub releases API for
- * the latest VertexShihab/VertexTV-Desktop release and resolves
- * the NSIS installer asset; `download_update` streams it in the
+ * the latest VertexShihab/VertexTV release and resolves
+ * this platform's asset (NSIS setup / Android APK); `download_update` streams it in the
  * background (async in Rust, so this dialog and the window stay
  * responsive), emitting `update:progress` events, and resolves
  * only once the file is complete and verified (byte count +
@@ -85,7 +85,7 @@
   // Rust Err(String) rejects with the string itself, not an Error.
   function errText(err) {
     if (err && err.message === 'no-backend') {
-      return 'Update check is only available in the desktop app.';
+      return 'Update check is only available in the app.';
     }
     var msg = (typeof err === 'string') ? err : (err && err.message) ? err.message : '';
     return msg || 'Could not check for updates — are you online?';
@@ -104,11 +104,10 @@
     return Math.min(100, Math.round(((downloaded || 0) / total) * 100));
   }
 
-  // The in-app flow is offered only when Rust resolved an
-  // installer asset and this is Windows (the installer cannot
-  // run elsewhere); otherwise View release is the path.
+  // In-app flow: Rust resolved this platform's asset — setup.exe
+  // on Windows, APK on Android (AniFam dialog, both platforms).
   function canDownload(info) {
-    return !!(info && info.os === 'windows' && info.asset &&
+    return !!(info && (info.os === 'windows' || info.os === 'android') && info.asset &&
       info.asset.name && info.asset.downloadUrl && info.asset.size > 0);
   }
 
@@ -221,9 +220,10 @@
         (info.current || '') + '.' +
         (canDownload(info)
           ? ' Download it here (' + formatMB(info.asset.size) + '), or from the release page.' +
-            ' The installer is unsigned, so Windows may show a SmartScreen prompt.'
-          : ' Download it from the release page.' +
-            ' The installer is unsigned, so Windows may show a SmartScreen prompt.');
+            (info.os === 'android'
+              ? ' Android will ask you to confirm the install.'
+              : ' The installer is unsigned, so Windows may show a SmartScreen prompt.')
+          : ' Download it from the release page.');
       bar.hidden = true;
       prog.hidden = !note;
       prog.textContent = note || '';
@@ -242,7 +242,7 @@
       bar.hidden = false;
       fill.style.width = '0%';
       prog.hidden = false;
-      prog.textContent = 'Downloading installer… 0% (0.0 MB of ' +
+      prog.textContent = 'Downloading update… 0% (0.0 MB of ' +
         formatMB(info.asset && info.asset.size) + ')';
       error.hidden = true;
       setButtons([makeBtn('Cancel', false, cancelDownload)]);
@@ -254,8 +254,10 @@
       title.textContent = 'Update ready';
       body.textContent =
         'VertexTV ' + (info.latest || '') + ' is downloaded and verified. ' +
-        'Install now opens the installer and closes VertexTV so it can update. ' +
-        'The installer is unsigned, so Windows may show a SmartScreen prompt.';
+        (info.os === 'android'
+          ? 'Install now opens the Android installer — confirm there to update.'
+          : 'Install now opens the installer and closes VertexTV so it can update. ' +
+            'The installer is unsigned, so Windows may show a SmartScreen prompt.');
       bar.hidden = true;
       prog.hidden = true;
       error.hidden = true;
@@ -268,7 +270,7 @@
     function renderError(message, phase) {
       state = 'error';
       errorPhase = phase;
-      title.textContent = phase === 'install' ? 'Could not start the installer' : 'Download failed';
+      title.textContent = phase === 'install' ? 'Could not start the install' : 'Download failed';
       body.textContent =
         'VertexTV ' + (info.latest || '') + ' could not be ' +
         (phase === 'install' ? 'installed.' : 'downloaded.');
@@ -291,7 +293,7 @@
       var done = p.downloaded || 0;
       var pct = progressPct(done, total);
       fill.style.width = pct + '%';
-      prog.textContent = 'Downloading installer… ' + pct + '% (' +
+      prog.textContent = 'Downloading update… ' + pct + '% (' +
         formatMB(done) + ' of ' + formatMB(total) + ')' +
         (pct >= 100 ? ' — verifying…' : '');
     }
@@ -321,17 +323,36 @@
       if (state === 'installing') return;
       state = 'installing';
       title.textContent = 'Launching installer';
-      body.textContent =
-        'The installer is opening and VertexTV will close so it can update.';
+      body.textContent = info.os === 'android'
+        ? 'The Android installer is opening — confirm there to update.'
+        : 'The installer is opening and VertexTV will close so it can update.';
       bar.hidden = true;
       prog.hidden = true;
       error.hidden = true;
       var btn = makeBtn('Launching…', true, function () { /* busy */ });
       btn.disabled = true;
       setButtons([btn]);
-      invoke('install_update').then(function () {
-        // The app closes itself once the installer launches;
-        // reaching here means the launch already happened.
+      invoke('install_update').then(function (apkPath) {
+        if (info.os === 'android') {
+          // Rust verified the APK; native bridge opens the
+          // system package installer (unknown-apps permission
+          // settings first when Android requires it).
+          var bridge = window.VertexNative;
+          if (!bridge || !bridge.installApk || !apkPath) {
+            renderError('Android installer bridge is unavailable. Use View release.', 'install');
+            return;
+          }
+          var result = '';
+          try { result = String(bridge.installApk(apkPath) || ''); } catch (e) { result = ''; }
+          if (result === 'permission') {
+            renderError('Allow VertexTV to install apps in the Android settings that just opened, then tap Retry.', 'install');
+          } else if (result === 'ok') {
+            body.textContent = 'Installer launched — confirm the update there.';
+          } else {
+            renderError('Could not open the Android installer. Use View release.', 'install');
+          }
+          return;
+        }
         body.textContent = 'Installer launched — VertexTV will close now.';
       }).catch(function (err) {
         if (!dialogOpen) return;

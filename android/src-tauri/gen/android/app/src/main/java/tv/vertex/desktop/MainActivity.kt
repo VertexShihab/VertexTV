@@ -12,6 +12,10 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.os.Build
+import android.net.Uri
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import java.io.File
 import android.util.Rational
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -98,6 +102,49 @@ class MainActivity : TauriActivity() {
       val id = pendingScoreEventId
       pendingScoreEventId = 0
       return id
+    }
+
+    /**
+     * In-app update install: Rust downloaded + verified the APK
+     * into app-data/updates. Open the system package installer
+     * via FileProvider; first send the user to the unknown-apps
+     * permission screen when Android requires it.
+     * Returns "ok" | "permission" | "error".
+     */
+    @JavascriptInterface
+    fun installApk(path: String): String {
+      return try {
+        val file = File(path).canonicalFile
+        // Tauri app-data lives under filesDir; the APK must sit
+        // in its updates/ folder, nowhere else.
+        val inAppData = file.path.startsWith(filesDir.canonicalFile.path + File.separator) ||
+          file.path.startsWith(cacheDir.canonicalFile.path + File.separator)
+        if (!inAppData || file.parentFile?.name != "updates" ||
+            !file.name.endsWith(".apk") || !file.isFile) {
+          return "error"
+        }
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+          runOnUiThread {
+            try {
+              startActivity(Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:$packageName")))
+            } catch (_: Exception) {}
+          }
+          return "permission"
+        }
+        val uri = FileProvider.getUriForFile(
+          this@MainActivity, "$packageName.fileprovider", file)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+          setDataAndType(uri, "application/vnd.android.package-archive")
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runOnUiThread { startActivity(intent) }
+        "ok"
+      } catch (_: Exception) {
+        "error"
+      }
     }
 
     @JavascriptInterface

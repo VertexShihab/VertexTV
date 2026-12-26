@@ -39,6 +39,8 @@ mod resolve;
 mod sofascore;
 mod update;
 
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
 use feeds::ApiClient;
 use hls::ProxyState;
 use iptv::IptvCatalog;

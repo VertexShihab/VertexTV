@@ -2,7 +2,7 @@ const test=require('node:test');const assert=require('node:assert/strict');const
 const read=(p)=>fs.readFileSync(p,'utf8').replace(/\r\n/g,'\n');
 const app=read('src/app.js'),index=read('src/index.html'),player=read('src/player.js'),main=read('src-tauri/src/main.rs');
 const conf=JSON.parse(read('src-tauri/tauri.conf.json'));
-test('version 2.0.1 stamps',()=>{assert.equal(conf.version,'2.0.1');assert.ok(app.includes("version: '2.0.1'"));});
+test('version 2.0.2 stamps',()=>{assert.equal(conf.version,'2.0.2');assert.ok(app.includes("version: '2.0.2'"));});
 test('page cache instant back scroll restore present',()=>{assert.match(app,/tabScroll\[state\.tab\]/);assert.match(app,/entry\.scroll = tabScroll\[tab\]/);assert.match(app,/restoreScroll\(entry, seq\)/);assert.match(app,/sourceSessionCache/);});
 test('hover prefetch events channels highlights iptv scores',()=>{assert.match(app,/prefetchEvent\(ev\)/);assert.match(app,/bindHoverPrefetch\(card, \(\) => prefetchChannel/);assert.match(app,/prefetchHighlight\(h\)/);assert.match(app,/prefetchIptvResolve\(playlistId/);assert.match(app,/bindScorePrefetch/);});
 test('parallel dedup retry, sofascore excluded',()=>{assert.match(app,/INVOKE_DEDUP/);assert.match(app,/invokeInFlight\.get\(key\)/);assert.match(app,/INVOKE_RETRY/);assert.ok(!/INVOKE_DEDUP = new Set\(\[[^\]]*sofascore/.test(app));assert.match(app,/worker\(\); worker\(\);/);});

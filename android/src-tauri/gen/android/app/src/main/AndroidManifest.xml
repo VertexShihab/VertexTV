@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- In-app update: install the downloaded VertexTV APK. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Match reminders. The notification plugin's own manifest also
          declares this (merged); kept explicit here. Runtime
          permission must still be requested on Android 13+. -->

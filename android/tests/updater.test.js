@@ -273,7 +273,7 @@ test('install failure errors with Retry that re-installs', async () => {
   await sleep(0);
   env.button('Install now').click();
   await sleep(0);
-  assert.match(env.text(), /Could not start the installer/);
+  assert.match(env.text(), /Could not start the install/);
   assert.match(env.text(), /Could not launch the installer/);
   env.button('Retry').click();
   await sleep(0);

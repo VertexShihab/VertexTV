@@ -1,7 +1,7 @@
 //! In-app update check + download + install: compare the running
 //! version against the latest GitHub release of
-//! `VertexShihab/VertexTV-Desktop`, download the NSIS installer
-//! in-app, verify it, and launch it (Windows).
+//! `VertexShihab/VertexTV`, download this platform's
+//! update (NSIS setup on Windows, APK on Android) in-app, verify it, and launch it (Windows).
 //!
 //! Ported from AniFam's proven implementation
 //! (`anifam-core/src/update.rs` + the update commands in its
@@ -59,12 +59,12 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 /// The public releases API for this repo. `/releases/latest` returns
 /// the newest non-prerelease, non-draft release.
 pub const RELEASES_LATEST_URL: &str =
-    "https://api.github.com/repos/VertexShihab/VertexTV-Desktop/releases/latest";
+    "https://api.github.com/repos/VertexShihab/VertexTV/releases/latest";
 
 /// Fallback destination when a release payload carries no usable
 /// `html_url` — still a github.com URL, so `open_external` allows it.
 pub const RELEASES_PAGE_URL: &str =
-    "https://github.com/VertexShihab/VertexTV-Desktop/releases/latest";
+    "https://github.com/VertexShihab/VertexTV/releases/latest";
 
 /// The check must never stall the app: 10 s, then it fails quietly.
 pub const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
@@ -72,7 +72,7 @@ pub const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 /// Only release assets of this repo may be downloaded as an update
 /// (AniFam's URL allowlist, adapted to this repo).
 pub const DOWNLOAD_URL_PREFIX: &str =
-    "https://github.com/VertexShihab/VertexTV-Desktop/releases/download/";
+    "https://github.com/VertexShihab/VertexTV/releases/download/";
 
 /// Event emitted while `download_update` runs. Payload is
 /// [`UpdateProgress`]; the frontend listens with
@@ -267,7 +267,7 @@ pub fn update_info_from_release(current: &str, json: &serde_json::Value) -> Opti
         .filter(|u| u.starts_with("https://github.com/"))
         .map(String::from)
         .unwrap_or_else(|| RELEASES_PAGE_URL.to_string());
-    let asset = pick_installer_asset(json, &latest);
+    let asset = pick_update_asset(json, &latest, cfg!(target_os = "android"));
     Some(UpdateInfo {
         current: current.to_string(),
         available: is_newer(current, &latest),
@@ -282,6 +282,17 @@ pub fn update_info_from_release(current: &str, json: &serde_json::Value) -> Opti
 /// NSIS naming: `<productName>_<version>_x64-setup.exe`).
 pub fn setup_asset_name(version: &str) -> String {
     format!("VertexTV_{version}_x64-setup.exe")
+}
+
+/// The Android APK asset name for a release version (the unified
+/// VertexTV repo publishes both in one release).
+pub fn apk_asset_name(version: &str) -> String {
+    format!("VertexTV-Android-v{version}.apk")
+}
+
+/// Exact update asset this platform installs.
+pub fn expected_asset_name(version: &str, android: bool) -> String {
+    if android { apk_asset_name(version) } else { setup_asset_name(version) }
 }
 
 /// Parse the API's asset `digest` (`"sha256:<hex>"`) into the bare
@@ -303,8 +314,8 @@ pub fn parse_sha256_digest(digest: Option<&str>) -> Option<String> {
 /// the "View release" fallback, never a guessed asset). The
 /// download URL must be a release asset of this repo and the size
 /// must be sane, or the asset is not offered at all.
-pub fn pick_installer_asset(json: &serde_json::Value, version: &str) -> Option<UpdateAsset> {
-    let wanted = setup_asset_name(version);
+pub fn pick_update_asset(json: &serde_json::Value, version: &str, android: bool) -> Option<UpdateAsset> {
+    let wanted = expected_asset_name(version, android);
     let assets = json.get("assets")?.as_array()?;
     assets.iter().find_map(|asset| {
         if asset.get("name")?.as_str()? != wanted {
@@ -318,7 +329,7 @@ pub fn pick_installer_asset(json: &serde_json::Value, version: &str) -> Option<U
             download_url: download_url.to_string(),
             sha256: parse_sha256_digest(asset.get("digest").and_then(|d| d.as_str())),
         };
-        validate_asset(&candidate, version).ok().map(|()| candidate)
+        validate_asset_for(&candidate, version, android).ok().map(|()| candidate)
     })
 }
 
@@ -327,7 +338,11 @@ pub fn pick_installer_asset(json: &serde_json::Value, version: &str) -> Option<U
 /// release-download URL ending in that name, a sane non-zero
 /// size, and a well-formed digest when present.
 pub fn validate_asset(asset: &UpdateAsset, version: &str) -> Result<(), String> {
-    if SemVer::parse(version).is_none() || asset.name != setup_asset_name(version) {
+    validate_asset_for(asset, version, cfg!(target_os = "android"))
+}
+
+pub fn validate_asset_for(asset: &UpdateAsset, version: &str, android: bool) -> Result<(), String> {
+    if SemVer::parse(version).is_none() || asset.name != expected_asset_name(version, android) {
         return Err("unexpected installer name".to_string());
     }
     if !asset.download_url.starts_with(DOWNLOAD_URL_PREFIX)
@@ -351,23 +366,7 @@ pub fn validate_asset(asset: &UpdateAsset, version: &str) -> Result<(), String> 
 /// non-2xx status, or an unexpected payload is a friendly
 /// `Err(String)`, never a panic and never an update.
 #[tauri::command]
-#[cfg_attr(target_os = "android", allow(unreachable_code))]
 pub async fn check_update(state: State<'_, crate::AppState>) -> Result<UpdateInfo, String> {
-    // Android has its own version line and no desktop installer to
-    // offer: notify-only, never compare against desktop releases
-    // (a desktop 0.4.x tag would also read as older than 1.1.0).
-    #[cfg(target_os = "android")]
-    {
-        let _ = &state;
-        return Ok(UpdateInfo {
-            current: crate::APP_VERSION.to_string(),
-            latest: None,
-            available: false,
-            url: Some(RELEASES_PAGE_URL.to_string()),
-            asset: None,
-            os: "android".to_string(),
-        });
-    }
     let current = crate::APP_VERSION;
     let resp = state
         .api
@@ -699,7 +698,6 @@ fn updates_dir(cache_dir: &Path) -> PathBuf {
 /// the user chooses when the app closes. A failure or cancel
 /// leaves no installer and no `.part` behind.
 #[tauri::command]
-#[cfg_attr(target_os = "android", allow(unreachable_code))]
 pub async fn download_update(
     app: tauri::AppHandle,
     state: State<'_, crate::AppState>,
@@ -707,15 +705,6 @@ pub async fn download_update(
     asset: UpdateAsset,
     version: String,
 ) -> Result<DownloadedUpdate, String> {
-    // Android: never download a desktop installer.
-    #[cfg(target_os = "android")]
-    {
-        let _ = (&app, &state, &upd, &asset, &version);
-        return Err(
-            "In-app update download is not available on Android. Install the new APK manually."
-                .to_string(),
-        );
-    }
     validate_asset(&asset, &version)?;
     if upd.busy.swap(true, AtomicOrdering::SeqCst) {
         return Err("an update download is already in progress".to_string());
@@ -796,20 +785,10 @@ pub fn cancel_update_download(upd: State<'_, UpdateDownloadState>) {
 /// verified file so the user can retry, and the frontend offers
 /// the release page as a fallback.
 #[tauri::command]
-#[cfg_attr(target_os = "android", allow(unreachable_code))]
 pub async fn install_update(
     app: tauri::AppHandle,
     upd: State<'_, UpdateDownloadState>,
-) -> Result<(), String> {
-    // Android: never launch a desktop installer.
-    #[cfg(target_os = "android")]
-    {
-        let _ = (&app, &upd);
-        return Err(
-            "In-app update install is not available on Android. Install the new APK manually."
-                .to_string(),
-        );
-    }
+) -> Result<Option<String>, String> {
     let (path, size, sha256) = {
         let ready = upd.ready.lock().unwrap();
         let ready = ready
@@ -823,6 +802,12 @@ pub async fn install_update(
         let _ = tokio::fs::remove_file(&path).await;
         *upd.ready.lock().unwrap() = None;
         return Err(e.to_string());
+    }
+    // Android: the verified APK path goes back to the frontend,
+    // which hands it to the native bridge (FileProvider +
+    // package-installer intent + unknown-apps permission).
+    if cfg!(target_os = "android") {
+        return Ok(Some(path.to_string_lossy().into_owned()));
     }
     if !cfg!(windows) {
         return Err(
@@ -841,7 +826,7 @@ pub async fn install_update(
         .map_err(|e| format!("Could not launch the installer: {e}"))?;
     tokio::time::sleep(Duration::from_millis(500)).await;
     app.exit(0);
-    Ok(())
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -922,10 +907,11 @@ mod tests {
     fn fake_release_json() -> serde_json::Value {
         serde_json::json!({
             "tag_name": "v0.5.0",
-            "html_url": "https://github.com/VertexShihab/VertexTV-Desktop/releases/tag/v0.5.0",
+            "html_url": "https://github.com/VertexShihab/VertexTV/releases/tag/v0.5.0",
             "assets": [
-                { "name": "VertexTV_0.5.0_x64_en-US.msi", "size": 6000000, "browser_download_url": "https://github.com/VertexShihab/VertexTV-Desktop/releases/download/v0.5.0/VertexTV_0.5.0_x64_en-US.msi" },
-                { "name": "VertexTV_0.5.0_x64-setup.exe", "size": 4400000, "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "browser_download_url": "https://github.com/VertexShihab/VertexTV-Desktop/releases/download/v0.5.0/VertexTV_0.5.0_x64-setup.exe" }
+                { "name": "VertexTV_0.5.0_x64_en-US.msi", "size": 6000000, "browser_download_url": "https://github.com/VertexShihab/VertexTV/releases/download/v0.5.0/VertexTV_0.5.0_x64_en-US.msi" },
+                { "name": "VertexTV_0.5.0_x64-setup.exe", "size": 4400000, "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "browser_download_url": "https://github.com/VertexShihab/VertexTV/releases/download/v0.5.0/VertexTV_0.5.0_x64-setup.exe" },
+                { "name": "VertexTV-Android-v0.5.0.apk", "size": 15000000, "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "browser_download_url": "https://github.com/VertexShihab/VertexTV/releases/download/v0.5.0/VertexTV-Android-v0.5.0.apk" }
             ]
         })
     }
@@ -938,7 +924,7 @@ mod tests {
         assert!(info.available);
         assert_eq!(
             info.url.as_deref(),
-            Some("https://github.com/VertexShihab/VertexTV-Desktop/releases/tag/v0.5.0")
+            Some("https://github.com/VertexShihab/VertexTV/releases/tag/v0.5.0")
         );
         // The NSIS asset (not the MSI) is resolved, with size and
         // the bare hex digest.
@@ -947,7 +933,7 @@ mod tests {
         assert_eq!(asset.size, 4_400_000);
         assert_eq!(
             asset.download_url,
-            "https://github.com/VertexShihab/VertexTV-Desktop/releases/download/v0.5.0/VertexTV_0.5.0_x64-setup.exe"
+            "https://github.com/VertexShihab/VertexTV/releases/download/v0.5.0/VertexTV_0.5.0_x64-setup.exe"
         );
         assert_eq!(asset.sha256.as_deref(), Some("a".repeat(64).as_str()));
     }
@@ -956,7 +942,7 @@ mod tests {
     fn release_without_setup_exe_has_no_asset() {
         let mut json = fake_release_json();
         json["assets"] = serde_json::json!([
-            { "name": "VertexTV_0.5.0_x64_en-US.msi", "size": 6000000, "browser_download_url": "https://github.com/VertexShihab/VertexTV-Desktop/releases/download/v0.5.0/VertexTV_0.5.0_x64_en-US.msi" }
+            { "name": "VertexTV_0.5.0_x64_en-US.msi", "size": 6000000, "browser_download_url": "https://github.com/VertexShihab/VertexTV/releases/download/v0.5.0/VertexTV_0.5.0_x64_en-US.msi" }
         ]);
         let info = update_info_from_release("0.4.4", &json).expect("parse");
         assert!(info.available);
@@ -1001,7 +987,7 @@ mod tests {
         let good = UpdateAsset {
             name: "VertexTV_0.5.0_x64-setup.exe".to_string(),
             size: 4_400_000,
-            download_url: "https://github.com/VertexShihab/VertexTV-Desktop/releases/download/v0.5.0/VertexTV_0.5.0_x64-setup.exe".to_string(),
+            download_url: "https://github.com/VertexShihab/VertexTV/releases/download/v0.5.0/VertexTV_0.5.0_x64-setup.exe".to_string(),
             sha256: Some("a".repeat(64)),
         };
         assert!(validate_asset(&good, "0.5.0").is_ok());
@@ -1487,5 +1473,17 @@ mod tests {
             ticks.load(AtomicOrdering::Relaxed) >= 10,
             "ticker kept running during the ~1.2 s download"
         );
+    }
+    #[test]
+    fn apk_asset_picked_on_android_setup_on_windows() {
+        let json = fake_release_json();
+        let apk = pick_update_asset(&json, "0.5.0", true).expect("apk");
+        assert_eq!(apk.name, "VertexTV-Android-v0.5.0.apk");
+        assert!(validate_asset_for(&apk, "0.5.0", true).is_ok());
+        assert!(validate_asset_for(&apk, "0.5.0", false).is_err());
+        let exe = pick_update_asset(&json, "0.5.0", false).expect("setup");
+        assert_eq!(exe.name, "VertexTV_0.5.0_x64-setup.exe");
+        assert!(RELEASES_LATEST_URL.contains("/VertexShihab/VertexTV/"));
+        assert!(!RELEASES_LATEST_URL.contains("VertexTV-Desktop"));
     }
 }
