@@ -114,14 +114,9 @@ class MainActivity : TauriActivity() {
     @JavascriptInterface
     fun installApk(path: String): String {
       return try {
-        val file = File(path).canonicalFile
-        // Tauri app-data lives under filesDir; the APK must sit
-        // in its updates/ folder, nowhere else.
-        val inAppData = file.path.startsWith(filesDir.canonicalFile.path + File.separator) ||
-          file.path.startsWith(cacheDir.canonicalFile.path + File.separator)
-        if (!inAppData || file.parentFile?.name != "updates" ||
-            !file.name.endsWith(".apk") || !file.isFile) {
-          return "error"
+        val src = File(path).canonicalFile
+        if (!src.isFile || !src.name.endsWith(".apk") || src.length() <= 0L) {
+          return "error:missing"
         }
         if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
           runOnUiThread {
@@ -133,20 +128,35 @@ class MainActivity : TauriActivity() {
           }
           return "permission"
         }
+        // Rust downloads into Tauri's app-data dir, which is NOT
+        // under filesDir/cacheDir on Android, so the FileProvider
+        // roots rejected it and the installer never opened.
+        // Stage a copy in cacheDir/updates (a configured
+        // cache-path root) and hand that to the installer.
+        val dir = File(cacheDir, "updates")
+        if (!dir.exists()) dir.mkdirs()
+        val staged = File(dir, src.name)
+        if (src.canonicalPath != staged.canonicalPath) {
+          src.inputStream().use { input ->
+            staged.outputStream().use { output -> input.copyTo(output) }
+          }
+        }
+        if (!staged.isFile || staged.length() != src.length()) {
+          return "error:stage"
+        }
         val uri = FileProvider.getUriForFile(
-          this@MainActivity, "$packageName.fileprovider", file)
+          this@MainActivity, "$packageName.fileprovider", staged)
         val intent = Intent(Intent.ACTION_VIEW).apply {
           setDataAndType(uri, "application/vnd.android.package-archive")
           addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
           addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        runOnUiThread { startActivity(intent) }
+        startActivity(intent)
         "ok"
-      } catch (_: Exception) {
-        "error"
+      } catch (e: Exception) {
+        "error:" + e.javaClass.simpleName
       }
     }
-
     @JavascriptInterface
     fun requestNotificationPermission() {
       runOnUiThread {

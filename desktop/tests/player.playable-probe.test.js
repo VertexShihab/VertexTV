@@ -429,5 +429,5 @@ test('freeze canvas + proxy session cap are wired', () => {
   assert.match(html, /<canvas id="p-freeze" hidden/);
   assert.match(css, /#p-freeze \{[^}]*position: absolute/);
   // All-servers probing must not evict the playing proxy session.
-  assert.match(hls, /const MAX_SESSIONS: usize = 32;/);
+  assert.match(hls, /const MAX_SESSIONS: usize = 256;/);
 });

@@ -6,7 +6,7 @@ test('stall ladder 10 ABR 20 loader kick 30 switch, timer no direct',()=>{
  const trip=player.slice(player.indexOf('P._watchdogTrip ='),player.indexOf('P._dropOneLevel ='));
  assert.match(trip,/_dropOneLevel\(\) \|\| P\._capAutoOneLevel\(\)/);
  assert.match(trip,/20 s rung: kick the loader[\s\S]*P\._resyncLive\(\)/);
- assert.match(trip,/Third trip[\s\S]*_nextAvailableStream/);
+ assert.match(trip,/Third trip[\s\S]*_escalateRecovery\(\)/);
  const timer=player.slice(player.indexOf('P._armStallTimer ='),player.indexOf('stall watchdog'));
  assert.match(timer,/never switch directly[\s\S]*P\._watchdogTrip/);
  assert.doesNotMatch(timer.slice(timer.indexOf('Mid-play stall')),/_doFailover|_recoverReResolve/);

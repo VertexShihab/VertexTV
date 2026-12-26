@@ -349,7 +349,7 @@
           } else if (result === 'ok') {
             body.textContent = 'Installer launched — confirm the update there.';
           } else {
-            renderError('Could not open the Android installer. Use View release.', 'install');
+            renderError('Could not open the Android installer (' + (result || 'no result') + '). Use View release.', 'install');
           }
           return;
         }

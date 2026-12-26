@@ -1288,7 +1288,7 @@ const state = {
   scoresCap: 60,
   heroScores: {}, // sport -> ESPN score list, feeding the row scores
   rowScoreIndex: {}, // sport -> Map("normA|normB" -> score record), for row scores
-  version: '1.1.5',
+  version: '2.0.4',
   expandedGroups: new Set(), // league names expanded past the 5-row cap
   loaded: { home: false, channels: false, highlights: false, scores: false, iptv: false },
   // Bumped on every successful feed load / favourite toggle; the
@@ -7329,7 +7329,7 @@ function buildEventOptions(ev, srcOverride) {
     failReason: null,
     _resolved: null,
     _pingKey: src + ':ev:' + ev.id + ':' + (s.id != null ? s.id : i),
-    resolve: () => invoke('resolve_stream', { eventId: ev.id, streamId: s.id, source: src }),
+    resolve: (force) => invoke('resolve_stream', { eventId: ev.id, streamId: s.id, source: src, force: !!force }),
   }));
 }
 
@@ -7728,18 +7728,17 @@ async function raceStreams(options, onProbe) {
   const workers = [];
   for (let i = 0; i < Math.min(concurrency, queue.length); i++) {
     workers.push((async () => {
-      let bgQuietDone = false;
       while (queue.length) {
-        if (winnerSettled && !bgQuietDone) {
-          bgQuietDone = true;
-          // Playback started: background probes must not steal its
-          // bandwidth (10s buffering report). Only 2 workers keep
-          // filling the panel, after a short quiet window.
-          if (i >= 2) return;
-          await new Promise((r) => setTimeout(r, 8000));
+        if (winnerSettled) {
+          // Playback started: background panel probes continue on
+          // ONE worker with a gap between servers. The old shape
+          // (2 workers resuming together 8 s after the winner)
+          // landed a probe burst ~10 s into playback and starved
+          // / invalidated the playing session on every source.
+          if (i >= 1) return;
+          await new Promise((r) => setTimeout(r, 2000));
           if (!queue.length) return;
         }
-        if (winnerSettled && i >= 2) return;
         await attempt(queue.shift());
       }
     })());
@@ -7937,7 +7936,7 @@ function channelOptions(ch, feedSource) {
       _resolved: null,
       _healthKey: { channelId: chId, index: i, total: streams.length },
       _pingKey: src + ':ch:' + chId + ':' + i,
-      resolve: () => invoke('resolve_channel', { channelId: chId, streamIndex: i, source: src }),
+      resolve: (force) => invoke('resolve_channel', { channelId: chId, streamIndex: i, source: src, force: !!force }),
     };
   });
 }

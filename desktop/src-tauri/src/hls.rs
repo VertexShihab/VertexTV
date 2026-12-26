@@ -178,7 +178,7 @@ pub(crate) fn build_proxy_client(
 }
 
 /// Max playback sessions kept (oldest evicted with its resources).
-const MAX_SESSIONS: usize = 32; // all-servers probe resolves every server; playing session must not be evicted
+const MAX_SESSIONS: usize = 256; // all-servers probe resolves every server; playing session must not be evicted
 /// Max sub-resources kept (oldest session's resources evicted first).
 const MAX_RESOURCES: usize = 4096;
 

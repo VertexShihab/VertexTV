@@ -1,0 +1,13 @@
+const fs=require('fs'),assert=require('assert');
+const app=fs.readFileSync('src/app.js','utf8'),player=fs.readFileSync('src/player.js','utf8');
+const hls=fs.readFileSync('src-tauri/src/hls.rs','utf8'),resolve=fs.readFileSync('src-tauri/src/resolve.rs','utf8');
+const kt=fs.readFileSync('src-tauri/gen/android/app/src/main/java/tv/vertex/desktop/MainActivity.kt','utf8');
+const paths=fs.readFileSync('src-tauri/gen/android/app/src/main/res/xml/file_paths.xml','utf8');
+assert(hls.includes('MAX_SESSIONS: usize = 256'));
+assert(!app.includes('bgQuietDone'));
+assert(player.includes('stream.resolve(true)'));
+assert(resolve.includes('clear_source_cache(feed_source)'));
+assert(kt.includes('File(cacheDir, "updates")'));
+assert(kt.includes('copyTo(output)'));
+assert(paths.includes('updates_cache'));
+console.log('round54 android ok');

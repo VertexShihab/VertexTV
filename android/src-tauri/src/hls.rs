@@ -184,7 +184,7 @@ pub(crate) fn build_proxy_client(
 /// servers evicted the playing session mid-stream — its variant /
 /// segment tokens started 404ing ("unknown token") and the player
 /// sat on "Reconnecting…" behind a healthy-looking ping.
-const MAX_SESSIONS: usize = 32;
+const MAX_SESSIONS: usize = 256;
 /// Max sub-resources kept (oldest session's resources evicted first).
 const MAX_RESOURCES: usize = 4096;
 

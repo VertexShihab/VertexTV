@@ -112,8 +112,8 @@ test('source passed in every feed invoke', () => {
     "invoke('get_live_events', { force: !!force, source: src })",
     "invoke('get_channels', { source: src, force: !!force })",
     "invoke('get_highlights', { source: src, force: !!force })",
-    "invoke('resolve_stream', { eventId: ev.id, streamId: s.id, source: src })",
-    "invoke('resolve_channel', { channelId: chId, streamIndex: i, source: src })",
+    "invoke('resolve_stream', { eventId: ev.id, streamId: s.id, source: src, force: !!force })",
+    "invoke('resolve_channel', { channelId: chId, streamIndex: i, source: src, force: !!force })",
     "invoke('channel_latency', { channelIds: ids, source: first.feedSource })",
   ]) assert.ok(app.includes(frag), frag);
 });

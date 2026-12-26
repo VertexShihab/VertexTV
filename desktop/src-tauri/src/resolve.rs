@@ -679,12 +679,29 @@ pub async fn resolve_stream(
     event_id: String,
     stream_id: String,
     source: Option<String>,
+    force: Option<bool>,
 ) -> Result<ResolveResult, String> {
     let feed_source = resolve_source(source.as_deref(), &event_id)?;
+    // Recovery re-resolve: drop the source list cache so the
+    // server link is fetched fresh, not the same signed URL the
+    // stall just proved dead.
+    if force.unwrap_or(false) {
+        clear_source_cache(feed_source);
+    }
     let key = format!("{}:event:{event_id}:{stream_id}", source_key(feed_source));
     match resolve_stream_fresh(&state, &event_id, &stream_id, feed_source, &key).await {
         Ok(result) => Ok(result),
         Err(e) => last_good_result(&state, &[key], e).await,
+    }
+}
+
+fn clear_source_cache(source: crate::source::FeedSource) {
+    match source {
+        crate::source::FeedSource::CrexiFy => crate::crexify::clear_cache(),
+        crate::source::FeedSource::MaxLiv => crate::maxliv::clear_cache(),
+        crate::source::FeedSource::PlayZ => crate::playz::clear_cache(),
+        crate::source::FeedSource::Meda => crate::meda::clear_cache(),
+        crate::source::FeedSource::LivXow => crate::livxow::clear_cache(),
     }
 }
 
@@ -740,8 +757,12 @@ pub async fn resolve_channel(
     channel_id: String,
     stream_index: u32,
     source: Option<String>,
+    force: Option<bool>,
 ) -> Result<ResolveResult, String> {
     let feed_source = resolve_source(source.as_deref(), &channel_id)?;
+    if force.unwrap_or(false) {
+        clear_source_cache(feed_source);
+    }
     let key = format!(
         "{}:channel:{channel_id}:{stream_index}",
         source_key(feed_source)

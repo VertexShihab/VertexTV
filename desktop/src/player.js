@@ -1005,6 +1005,7 @@
   // flowing again, so cancel the pending/scheduled recovery instead
   // of killing a healthy stream to "fix" it.
   P._recoverySucceeded = function (now) {
+    P._tokenRefreshTried = false;
     P._pendingRecovery = null;
     P._recoverPhase = null;
     P._recoverActive = false;
@@ -1304,7 +1305,7 @@
       P._preResolving = true;
       let resolved = null;
       let resolveErr = null;
-      try { stream._resolveP = stream.resolve(); resolved = await stream._resolveP; } catch (e) { resolveErr = e; }
+      try { stream._resolveP = stream.resolve(true); resolved = await stream._resolveP; } catch (e) { resolveErr = e; }
       P._preResolving = false;
       if (_pHidden() || !P.ctx || token !== P._recoverToken) return;
       if (resolveErr || !resolved || !(resolved.proxy_url || resolved.url)) {
@@ -1667,28 +1668,13 @@
       P._toast('Buffering…');
       P._armStallTimer(10000);
     } else {
-      // Third trip in the same stream: this server is not recovering.
-      if (P._failoverTried) P._failoverTried.add(P.ctx.streamIndex);
-      const next = P._nextAvailableStream(P.ctx.streamIndex);
-      if (next >= 0) {
-        P._toast('“' + ((P.ctx.streams[P.ctx.streamIndex] || {}).label || 'Server') + '” stalled — trying ' + ((P.ctx.streams[next] || {}).label || 'next server') + '…');
-        P.ctx.streamIndex = next;
-        P._notifyStreamsChanged('failover');
-        P._watchTrips = 0;
-        P._tpSamples = [];
-        P._autoCapAt = 0;
-        P._autoCapLevel = -1;
-        P._renderMenu();
-        P._loadStream(P._gen);
-      } else if (P.ctx.reconnect) {
-        // Single-stream custom IPTV: no failover target exists, so
-        // re-resolve the same stream (fresh proxy session) with
-        // backoff instead of dropping straight to the error page.
-        P._watchTrips = 0;
-        P._recoverReResolve();
-      } else {
-        P._showError();
-      }
+      // Third trip: escalate through the shared ladder so a
+      // framed stall refreshes the SAME server once (fresh
+      // token/session) before any server switch. The old code
+      // failovered directly here, bypassing that refresh on
+      // exactly the path a no-progress stall takes.
+      P._watchTrips = 0;
+      P._escalateRecovery();
     }
   };
 
@@ -2249,11 +2235,9 @@
     }
     player.on(dashjs.MediaPlayer.events.ERROR, (e) => {
       if (window.console && console.warn) console.warn('[vertex] dash error', e && e.error);
-      if (gen !== P._gen || P.dash !== player || P._framedThisLoad()) return;
+      if (gen !== P._gen || P.dash !== player) return;
       P._dashErrCount++;
-      if (P._dashErrCount >= 3 && P.ctx && P.ctx.streams
-        && P.ctx.streams.length > 1
-        && P._nextAvailableStream(P.ctx.streamIndex) >= 0) {
+      if (P._dashErrCount >= 3 && P.ctx && P.ctx.streams) {
         P._escalateRecovery();
       }
     });

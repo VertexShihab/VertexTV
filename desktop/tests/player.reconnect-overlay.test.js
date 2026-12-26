@@ -346,11 +346,12 @@ test('failover deferred while buffer plays; cancelled by data flow; executes at 
   assert.equal(P._pendingRecovery, null, 'failover cancelled by data flow');
   assert.equal(P.ctx.streamIndex, 0);
   hls.errHandler(null, { fatal: true, type: 'networkError' }); // escalate again
-  assert.ok(P._pendingRecovery, 'failover deferred again');
+  assert.ok(P._pendingRecovery, 'recovery deferred again');
   let guard = 0;
-  while (P.ctx.streamIndex === 0 && guard++ < 20) { play(2, false); await sleep(10); }
-  assert.equal(P.ctx.streamIndex, 1, 'failover executed at low buffer');
-  assert.equal(b.resolveCalls, 1);
+  while (a.resolveCalls < 2 && guard++ < 30) { play(2, false); await sleep(10); }
+  // Same-server fresh-token refresh runs before any switch.
+  assert.equal(P.ctx.streamIndex, 0, 'same server refreshed first');
+  assert.equal(a.resolveCalls, 2);
 });
 
 test('acted recovery with frozen frame escalates via watchdog backstop', async () => {
