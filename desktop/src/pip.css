@@ -1,0 +1,20 @@
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;font-family:Inter,system-ui,sans-serif;color:#fff}
+#pip-stage{position:relative;width:100%;height:100%;background:rgba(5,2,8,var(--pip-bg-alpha,.92));border-radius:12px;overflow:hidden;box-shadow:0 10px 36px rgba(0,0,0,.45)}
+#pip-video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:transparent;opacity:var(--pip-opacity,1)}
+#pip-top,#pip-bottom{position:absolute;left:0;right:0;z-index:3;display:flex;align-items:center;gap:6px;padding:8px 10px;transition:opacity .18s,transform .18s}
+#pip-top{top:0;background:linear-gradient(rgba(0,0,0,.72),transparent);cursor:grab}
+#pip-bottom{bottom:0;background:linear-gradient(transparent,rgba(0,0,0,.78))}
+#pip-stage.idle{cursor:none}#pip-stage.idle #pip-top{opacity:0;transform:translateY(-8px);pointer-events:none}#pip-stage.idle #pip-bottom{opacity:0;transform:translateY(8px);pointer-events:none}
+#pip-title-wrap{min-width:0;pointer-events:none}#pip-title{font-size:13px;font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 8px #000}
+#pip-sub{font-size:11px;color:rgba(255,255,255,.78);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.grow{flex:1}
+button{width:34px;height:34px;border:0;border-radius:50%;background:rgba(255,255,255,.12);color:#fff;display:grid;place-items:center;cursor:pointer;flex:none}
+button:hover{background:rgba(255,255,255,.24)}button svg{display:block}
+.opacity{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:650;color:rgba(255,255,255,.86)}
+.opacity input{width:76px;accent-color:#ff3048}
+#pip-loading,#pip-error{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:rgba(5,2,8,.42);text-align:center;padding:20px}
+#pip-loading[hidden],#pip-error[hidden]{display:none}.spinner{width:34px;height:34px;border-radius:50%;border:3px solid rgba(255,255,255,.25);border-top-color:#fff;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}#pip-stage-label,#pip-error-text{font-size:12.5px;font-weight:650;text-shadow:0 1px 8px #000}
+#pip-retry{width:auto;height:auto;border-radius:999px;padding:7px 14px;font-weight:700}
+#pip-resize{position:absolute;right:0;bottom:0;width:22px;height:22px;z-index:4;cursor:nwse-resize}
+#pip-resize:after{content:"";position:absolute;right:5px;bottom:5px;width:9px;height:9px;border-right:2px solid rgba(255,255,255,.75);border-bottom:2px solid rgba(255,255,255,.75);border-radius:2px}
+@media(max-width:380px){.opacity span{display:none}.opacity input{width:54px}#pip-sub{display:none}}

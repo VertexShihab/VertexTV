@@ -1,0 +1,67 @@
+[package]
+name = "vertextv"
+version = "2.0.0"
+edition = "2021"
+description = "VertexTV for Android (and Windows/Linux) — live events, channels, highlights and scores, plus your own IPTV playlists (M3U + Xtream Codes), with HLS playback through a loopback proxy. Tauri v2."
+license = "MIT"
+
+# Tauri mobile entry: the Android activity loads this library
+# (cdylib -> libvertextv_lib.so, matching gen/android); desktop
+# keeps the rlib + thin bin in main.rs.
+[lib]
+name = "vertextv_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# reqwest is target-specific (see the two target sections at the
+# bottom): desktop keeps native roots + system-proxy, Android uses
+# bundled webpki roots and no system-proxy. Do NOT move it back into
+# plain [dependencies] — feature unification would re-add the
+# desktop features to the Android build.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = ["image-png"] }
+tauri-plugin-notification = "2"
+tauri-plugin-opener = "2"
+tokio = { version = "1", features = ["full"] }
+url = "2"
+# Crypto for the feed/token envelope (AES-256-CBC + SHA-256, AES-GCM for
+# the k.php dynamic keys) and HMAC-SHA-256 signing of resolve requests.
+aes = "0.8"
+aes-gcm = "0.10"
+base64 = "0.22"
+cbc = { version = "0.1", features = ["alloc"] }
+hex = "0.4"
+rand = "0.8"
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4"] }
+
+# Desktop: system-proxy honours HTTP(S)_PROXY / NO_PROXY from the
+# environment — without it requests fail on networks that require an
+# egress proxy (this VM routes through one; a plain Windows PC has no
+# proxy set, so this is a no-op there). rustls-tls-native-roots trusts
+# the OS cert store (and SSL_CERT_FILE), so a MITM egress CA is
+# trusted here while normal public CAs are trusted on the user's PC.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots", "system-proxy", "http2", "socks", "gzip"] }
+
+# Android (old Android v1.0.1 fix, carried over): rustls-tls-native-
+# roots relies on rustls-native-certs reading the platform store,
+# which does not work the same way inside an Android app sandbox (no
+# SSL_CERT_FILE, cert dirs not readable the desktop way), and
+# system-proxy reads env vars that do not exist on Android. Bundled
+# Mozilla roots (rustls-tls-webpki-roots) need no platform store
+# access, so TLS verification works on-device. The explicit in-app
+# proxy is unaffected: net::apply_proxy_settings uses
+# ClientBuilder::proxy() / no_proxy(), independent of the
+# system-proxy feature, and "socks" stays for user SOCKS5 proxies.
+[target.'cfg(target_os = "android")'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots", "http2", "socks", "gzip"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

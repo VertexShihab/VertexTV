@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Vertex Play monochrome, V 78% (Option C) (themed icon): solid split-V silhouette
+     with the play triangle cut out, tinted by the launcher. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M32.9,33.9 L47.1,33.9 L54.0,55.6 L60.9,33.9 L75.1,33.9 L54.0,74.1 Z M61.6,45.8 L61.6,57.0 L70.8,51.4 Z" />
+</vector>

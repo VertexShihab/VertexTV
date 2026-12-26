@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512"><title>VertexTV — Vertex Play (dark theme)</title>
+<!-- Option A Vertex Play, V at 78% inside tile (Option C, user pick 2026-12-24): solid split V,
+     white/ink left half, red right half, white play triangle.
+     Dark tile is the app/launcher/installer icon; in-app logo
+     follows theme (dark tile on dark, white tile on light). -->
+<rect x="16" y="16" width="480" height="480" rx="112" fill="#14101C"/>
+<polygon points="156.2,160.8 223.2,160.8 256.0,263.8 256.0,351.2" fill="#FFFFFF"/>
+<polygon points="256.0,263.8 288.8,160.8 355.8,160.8 256.0,351.2" fill="#FF3048"/>
+<polygon points="291.9,217.0 291.9,270.0 335.6,243.5" fill="#FFFFFF"/>
+</svg>

@@ -1,0 +1,1268 @@
+/* ==========================================================================
+   VertexTV — mobile shell layer (Android, design A4 + Row D).
+   Loaded last; every rule is keyed on html.mobile, which index.html
+   sets before first paint only when the native layer injected
+   window.__VERTEX_ANDROID__ === true, or with ?mobile=1 (dev /
+   screenshots). Desktop never gets the class, so nothing here can
+   leak into the desktop layout. Colours come from the fixed
+   theme tokens (--bg/--card/--text/--accent/...), dark and light.
+   Performance: no blur anywhere (explicitly switched off below),
+   opaque surfaces, content-visibility on the long lists.
+   ========================================================================== */
+
+html.mobile {
+  --m-pad: 16px;
+  --m-radius: 10px;
+  --m-tab-track: 12px;
+  --m-tab: 9px;
+  --m-chip: 10px;
+  --m-head-h: 56px;
+  --m-nav-h: calc(62px + env(safe-area-inset-bottom, 0px));
+  --m-card: var(--card);
+  --topbar-h: var(--m-head-h);
+  --gutter: var(--m-pad);
+  -webkit-tap-highlight-color: transparent;
+}
+/* No backdrop blur on mobile, on any layer (scrolling screens
+   especially): glass surfaces go opaque on their card token. */
+html.mobile *,
+html.mobile *::before,
+html.mobile *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+html.mobile body {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: calc(var(--m-head-h) + env(safe-area-inset-top, 0px)) minmax(0, 1fr);
+  grid-template-areas: "topbar" "main";
+  height: 100dvh;
+  font-size: 15px;
+  touch-action: manipulation;
+}
+/* Desktop chrome that has no place on a phone. The sidebar stays in
+   the DOM (app.js drives state through it) but is never shown;
+   mobile.js mirrors its state into the bottom nav / source box. */
+html.mobile #sidebar,
+html.mobile #btnSidebarToggle,
+html.mobile #topbar .tb-nav,
+html.mobile #topbar .win-controls,
+html.mobile #topbar .cluster-sep,
+html.mobile .side-brand { display: none !important; }
+/* Hover-only affordances do not exist on touch: no lift, no zoom. */
+html.mobile .card:hover,
+html.mobile .thm-card:hover,
+html.mobile .event-row:hover,
+html.mobile .hero-card:hover { transform: none; }
+html.mobile .card:hover img,
+html.mobile .event-row:hover img { transform: none; }
+
+/* --------- header: logo + source box + theme --------- */
+html.mobile #topbar {
+  padding: env(safe-area-inset-top, 0px) 8px 0 var(--m-pad);
+  height: calc(var(--m-head-h) + env(safe-area-inset-top, 0px));
+  min-height: calc(var(--m-head-h) + env(safe-area-inset-top, 0px));
+  max-height: calc(var(--m-head-h) + env(safe-area-inset-top, 0px));
+  background: var(--bg);
+  gap: 4px;
+  z-index: 120;
+}
+html.mobile #topbar .tb-brand {
+  display: flex; align-items: center; gap: 7px; flex: none;
+  min-height: 44px;
+}
+html.mobile #topbar .brand-logo { width: 32px; height: 32px; border-radius: 9px; }
+html.mobile #topbar .brand-name { display: block; font-size: 18px; font-weight: 800; letter-spacing: -0.3px; }
+html.mobile #topbar .topbar-flex { flex: 1 1 auto; }
+/* No header search on mobile (Shihab 2026-12-24): Channels and
+   Scores keep their own page searches, Home does not need one.
+   The desktop form stays in the DOM for shell.js state. */
+html.mobile #searchform { display: none !important; }
+html.mobile #btnTheme {
+  width: 44px; height: 44px; margin: 0; flex: none;
+  display: grid; place-items: center; border-radius: 50%;
+  color: var(--text);
+}
+/* The desktop notch cluster becomes a plain header slot. */
+html.mobile .top-right-cluster {
+  position: static; width: auto; height: auto; padding: 0;
+  display: flex; align-items: center; flex: none; background: none;
+}
+html.mobile .top-right-cluster::before { display: none; }
+html.mobile #btnTheme svg { width: 21px; height: 21px; }
+html.mobile body { background: var(--bg); }
+html.mobile #netChip { flex: none; }
+
+/* Source box beside the theme toggle (Shihab 2026-12-23):
+   current source name + chevron, tap opens the picker sheet.
+   Replaces the Home source chips row. */
+.m-source-box {
+  flex: none; display: flex; align-items: center; gap: 5px;
+  height: 40px; max-width: 132px; padding: 0 10px 0 13px;
+  border-radius: 10px; border: 1px solid var(--line);
+  background: var(--m-card); color: var(--text);
+  font: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
+}
+.m-source-box-lbl {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.m-source-box svg { width: 15px; height: 15px; flex: none; color: var(--muted); }
+.m-source-box:active { opacity: 0.75; }
+/* Picker sheet rows (sheet chrome reuses .m-more-*). */
+.m-source-backdrop { z-index: 155; }
+.m-source-row {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  min-height: 56px; padding: 10px 12px; margin-top: 6px;
+  background: var(--m-card); border: 1px solid var(--line);
+  border-radius: 10px; color: var(--text);
+  font: inherit; font-size: 16px; font-weight: 650;
+  text-align: left; cursor: pointer;
+}
+.m-source-row:active { opacity: 0.8; }
+.m-source-row-lbl { flex: 1; min-width: 0; }
+.m-source-check {
+  flex: none; width: 26px; height: 26px; border-radius: 50%;
+  display: grid; place-items: center;
+  border: 1.5px solid var(--line); color: transparent;
+}
+.m-source-check svg { width: 15px; height: 15px; display: block; }
+.m-source-row.on { border-color: var(--accent); }
+.m-source-row.on .m-source-check {
+  background: var(--accent); border-color: var(--accent); color: #fff;
+}
+
+/* ---------------- content column ---------------- */
+html.mobile .app-main {
+  padding-bottom: var(--m-nav-h);
+  overscroll-behavior: contain;
+}
+html.mobile #main {
+  max-width: none; width: 100%;
+  padding: 10px var(--m-pad) 28px;
+}
+html.mobile .view { min-width: 0; }
+html.mobile .status { margin: 10px 0 14px; }
+html.mobile .empty { padding: 40px 12px; }
+/* Touch targets: nothing tappable under 44px. */
+html.mobile .btn,
+html.mobile .chip,
+html.mobile .score-chip,
+html.mobile .seg-btn,
+html.mobile .t-viewall { min-height: 44px; }
+html.mobile .btn { padding: 10px 18px; border-radius: 10px; }
+html.mobile input,
+html.mobile select,
+html.mobile textarea { font-size: 16px; }
+html.mobile .page-search { height: 48px; flex: 1 1 100%; min-width: 0; margin-left: 0; }
+html.mobile .page-search-clear { width: 44px; height: 44px; }
+html.mobile .filter-row { gap: 10px; margin-bottom: 12px; }
+html.mobile .chips {
+  flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden;
+  padding: 2px 2px 6px; margin: 0 -2px;
+  -webkit-overflow-scrolling: touch; scrollbar-width: none;
+}
+html.mobile .chip { flex: none; padding: 9px 16px; font-size: 14px; border-radius: var(--m-chip); }
+html.mobile .card-kebab { width: 44px; height: 44px; }
+html.mobile .card-menu { max-width: calc(100vw - 24px); border-radius: var(--m-radius); background: var(--card); }
+html.mobile .card-menu-item { min-height: 48px; padding: 12px; font-size: 15px; }
+
+/* ---------------- bottom nav (built by mobile.js) ---------------- */
+.m-bottom-nav {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 140;
+  height: var(--m-nav-h);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+}
+.m-nav-item {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 3px; min-height: 56px; padding: 6px 2px 4px;
+  background: none; border: 0; color: var(--muted);
+  font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.m-nav-item svg { width: 23px; height: 23px; display: block; }
+.m-nav-item.on { color: var(--accent); }
+.m-nav-item:active { opacity: 0.65; }
+.m-nav-item[hidden] { display: none; }
+/* Full player / multi-view own the screen: nav steps aside. */
+html.mobile body.player-mode .m-bottom-nav,
+html.mobile body.m-multiview-open .m-bottom-nav { display: none; }
+html.mobile body.player-mode .app-main { padding-bottom: 0; }
+html.mobile body.player-mode #topbar { display: none; }
+html.mobile body.player-mode { grid-template-rows: minmax(0, 1fr); grid-template-areas: "main"; }
+
+/* Watch page (Concept A mock, Shihab 2026-12-23): no app header,
+   no search bar, no bottom nav — the player sits at the very top
+   under the status bar and its own back button returns. The
+   watch slot is not player-mode (app.js keeps the desktop chrome
+   there), so key on body.watch-mode, which mountWatchPage sets. */
+html.mobile body.watch-mode {
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: "main";
+  background: #000;
+}
+html.mobile body.watch-mode #topbar,
+html.mobile body.watch-mode .m-bottom-nav { display: none; }
+html.mobile body.watch-mode .app-main {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  background: var(--bg);
+}
+/* Black status strip above the player, theme colour below it. */
+html.mobile body.watch-mode .wp {
+  padding-top: env(safe-area-inset-top, 0px);
+  background: linear-gradient(180deg,
+    #000 0, #000 env(safe-area-inset-top, 0px),
+    var(--bg) env(safe-area-inset-top, 0px));
+}
+/* Sticky player parks under the status bar; the black strip
+   above it travels with it so content never scrolls through. */
+html.mobile body.watch-mode .wp-slot { top: env(safe-area-inset-top, 0px); }
+html.mobile body.watch-mode .wp-slot::before {
+  content: "";
+  position: absolute;
+  left: 0; right: 0;
+  top: calc(-1 * env(safe-area-inset-top, 0px));
+  height: env(safe-area-inset-top, 0px);
+  background: #000;
+}
+/* Mini floats over the watch page with no nav to clear. */
+html.mobile body.watch-mode #player-root.mini {
+  inset: auto 12px calc(env(safe-area-inset-bottom, 0px) + 12px) auto;
+}
+html.mobile body.watch-mode #toast,
+html.mobile body.watch-mode #toast-stack {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+}
+
+/* Scores match detail / sub-pages are dedicated pages with their
+   own Back button: same rule, app header steps aside (bottom nav
+   stays — it is still the Scores tab). */
+html.mobile body:has(#scoreMatchView:not(.hidden)),
+html.mobile body:has(#scoreSubView:not(.hidden)) {
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: "main";
+}
+html.mobile body:has(#scoreMatchView:not(.hidden)) #topbar,
+html.mobile body:has(#scoreSubView:not(.hidden)) #topbar { display: none; }
+html.mobile body:has(#scoreMatchView:not(.hidden)) #main,
+html.mobile body:has(#scoreSubView:not(.hidden)) #main {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 10px);
+}
+
+/* ---------------- home (A4) ---------------- */
+/* Greeting head is desktop furniture: A4 goes header -> source
+   chips -> featured -> counts. The counts text still lives in
+   #homeGreetingSub (app.js owns it); mobile.js mirrors the numbers
+   into .m-counts under the featured card, so hide the original. */
+html.mobile .home-greet { display: none; }
+html.mobile #view-home .filter-row { min-height: 0; margin-bottom: 10px; }
+html.mobile #homeStatus { margin: 4px 0 10px; }
+html.mobile #homeStatus:empty { display: none; }
+
+/* Featured card: A4 shape — league/LIVE row, big title, meta,
+   full-width Watch Now. The carousel DOM is app.js's; only the
+   geometry changes. */
+html.mobile .event-list { gap: 14px; }
+/* Fixed size (Shihab 2026-12-24 ~01:31 Dhaka: card grew/shrank
+   per slide). Height is pinned, never content-driven: title
+   zone reserves two lines and clamps, meta row/line are one
+   line, button row is 52px live or upcoming, so no slide can
+   resize the card or shift what sits under it. */
+html.mobile .featured {
+  height: 248px; min-height: 248px; max-height: 248px; margin: 2px 0 0;
+  border-radius: 10px; border: 1px solid var(--line);
+  background: var(--m-card);
+  align-items: stretch; overflow: hidden; flex: none;
+}
+html.mobile .featured-bg { display: none; }
+html.mobile .featured-bg::after {
+  background: linear-gradient(180deg, transparent, var(--m-card) 88%);
+}
+html.mobile .featured-info {
+  height: 100%; width: 100%; max-width: none; min-height: 0;
+  padding: 18px; display: flex; flex-direction: column;
+  color: var(--text);
+}
+html.mobile .featured-in {
+  display: flex; flex-direction: column; flex: 1; min-height: 0; width: 100%;
+}
+html.mobile .featured-meta {
+  margin-bottom: 14px; flex-wrap: nowrap; overflow: hidden; flex: none;
+}
+html.mobile .featured .pill {
+  background: var(--ov-1); border-color: var(--line); color: var(--muted);
+  text-transform: uppercase; letter-spacing: 0.6px; font-size: 11.5px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
+}
+html.mobile .featured-meta .pill:first-child { flex: none; }
+html.mobile .featured .pill.accent { background: transparent; border-color: transparent; color: var(--accent); padding-left: 0; }
+html.mobile .featured-info h1 {
+  font-size: 26px; line-height: 1.18; margin: 0 0 8px;
+  letter-spacing: -0.4px; color: var(--text);
+  min-height: calc(26px * 1.18 * 2); flex: none;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+html.mobile .featured-info p {
+  color: var(--muted); font-size: 15px; line-height: 1.4; margin: 0;
+  height: 21px; flex: none;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* No meta known: keep the line's space so nothing moves. */
+html.mobile .featured-info p[hidden] { display: block; visibility: hidden; }
+html.mobile .featured .btns {
+  position: static; margin-top: auto; padding-top: 18px;
+  display: flex; align-items: center; min-height: 70px; flex: none;
+}
+html.mobile .featured .btn {
+  width: 100%; min-height: 52px; border-radius: 10px;
+  font-size: 16px; font-weight: 700;
+}
+html.mobile .featured .btn.primary { background: var(--accent); color: #fff; }
+html.mobile .hero-ctrl { right: 14px; bottom: auto; top: 14px; }
+html.mobile .hero-nav { display: none; } /* swipe/auto-rotate + dots stay */
+html.mobile .hero-dot { width: 8px; height: 8px; }
+
+/* Counts line under the featured card (mobile.js mirrors it). */
+.m-counts {
+  margin: 2px 2px 0; font-size: 15px; color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.m-counts b { color: var(--text); font-weight: 700; }
+.m-counts:empty { display: none; }
+
+/* Live / Upcoming / Ended sections. */
+html.mobile .home-section-head { margin: 16px 0 2px; align-items: baseline; }
+html.mobile .home-section-head h2 { font-size: 21px; font-weight: 800; letter-spacing: -0.3px; }
+html.mobile .home-section-head .t-count { color: var(--muted); font-size: 13px; font-weight: 600; }
+html.mobile .home-section-empty { margin: 0; color: var(--muted); }
+/* The league name moves into each Row D card (mobile.js stamps
+   data-m-league), so the desktop group header steps aside. */
+html.mobile .tournament-group {
+  background: none; border: 0; padding: 0; margin: 0;
+  contain: none;
+}
+html.mobile .t-head { display: none; }
+html.mobile .event-rows { display: flex; flex-direction: column; gap: 12px; }
+html.mobile .t-viewall {
+  width: 100%; margin-top: 12px; border-radius: 10px;
+  background: var(--m-card); border: 1px solid var(--line);
+  color: var(--text); font-weight: 700; font-size: 15px;
+}
+
+/* ---------------- match rows: Row D ----------------
+   Crest above team name in the left/right thirds, score (or
+   kickoff) + minute centre, league centred below. Pure CSS grid
+   re-ordering of the desktop row DOM:
+     .mc-time | .mc-teams(.mc-team x2) | .mc-scores(.mc-score x2)
+     | .mc-action | .card-kebab-slot
+   .mc-teams goes display:contents so each team is its own grid
+   cell; mobile.js stamps data-m-status / data-m-league. */
+html.mobile .event-row {
+  position: relative; display: grid; width: 100%;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-areas:
+    "team1 centre team2"
+    "team1 minute team2"
+    "league league league";
+  column-gap: 8px; row-gap: 2px;
+  padding: 18px 14px 14px;
+  background: var(--m-card); border: 1px solid var(--line);
+  border-radius: 10px; color: var(--text); text-align: center;
+  content-visibility: auto; contain-intrinsic-size: auto 168px;
+}
+html.mobile .event-row::after {
+  content: attr(data-m-league);
+  grid-area: league; margin-top: 10px;
+  font-size: 12px; font-weight: 700; letter-spacing: 1.1px;
+  text-transform: uppercase; color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+html.mobile .event-row:not([data-m-league])::after,
+html.mobile .event-row[data-m-league=""]::after { display: none; }
+html.mobile .mc-teams { display: contents; }
+html.mobile .mc-team {
+  display: flex; flex-direction: column; align-items: center;
+  gap: 8px; min-width: 0; align-self: start;
+}
+html.mobile .mc-team:first-child { grid-area: team1; }
+html.mobile .mc-team:last-child { grid-area: team2; }
+/* One-team (nameless) events: the single line takes the left
+   third and the centre keeps the status, nothing collapses. */
+html.mobile .mc-team:only-child { grid-area: team1; }
+html.mobile .mc-crest {
+  width: 48px; height: 48px; border-radius: 50%;
+  object-fit: cover; background: var(--card2); flex: none;
+}
+html.mobile .mc-crest.logo-fallback {
+  display: grid; place-items: center;
+  font-size: 19px; font-weight: 800; color: #fff;
+}
+html.mobile .mc-team .team-name {
+  font-size: 15.5px; font-weight: 650; line-height: 1.25;
+  text-align: center; overflow-wrap: break-word;
+  white-space: normal; max-width: 100%; width: 100%;
+  text-overflow: clip;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+html.mobile .mc-scores {
+  grid-area: centre; align-self: center;
+  display: flex; flex-direction: row; align-items: baseline;
+  justify-content: center; gap: 8px; min-width: 84px;
+}
+html.mobile .mc-score {
+  font-size: 30px; font-weight: 800; line-height: 1.05;
+  font-variant-numeric: tabular-nums; color: var(--text);
+}
+html.mobile .mc-score + .mc-score::before {
+  content: "-"; margin-right: 8px; color: var(--muted); font-weight: 600;
+}
+html.mobile .event-row.m-noscore .mc-scores { visibility: hidden; }
+html.mobile .mc-time {
+  grid-area: minute; align-self: start;
+  border-right: 0; padding-right: 0;
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  min-width: 84px;
+}
+html.mobile[data-theme] .mc-clock {
+  color: var(--live); font-size: 15px; font-weight: 750;
+  font-variant-numeric: tabular-nums; line-height: 1.3;
+}
+html.mobile .mc-ft { color: var(--muted); font-size: 14px; font-weight: 700; }
+html.mobile .mc-live-pill,
+html.mobile .mc-streams { display: none; }
+/* Upcoming: kickoff is the centre figure, date under it. */
+html.mobile .event-row[data-m-status="upcoming"] .mc-scores { display: none; }
+html.mobile .event-row[data-m-status="upcoming"] .mc-time {
+  grid-area: centre / centre / minute / minute; align-self: center;
+}
+html.mobile .mc-kickoff {
+  font-size: 27px; font-weight: 800; line-height: 1.1;
+  font-variant-numeric: tabular-nums; color: var(--text);
+}
+html.mobile .mc-when { color: var(--muted); font-size: 13.5px; font-weight: 600; }
+html.mobile .event-row[data-m-status="ended"] .mc-when { display: none; }
+/* Whole row is the tap target; the Watch pill is desktop noise.
+   Remind / Highlights keep a real, centred button under the league. */
+html.mobile .mc-action { display: none; }
+html.mobile .mc-action.is-remind,
+html.mobile .mc-action.is-highlights {
+  display: inline-flex; align-items: center; justify-content: center;
+  grid-column: 1 / -1; justify-self: center;
+  min-height: 44px; margin-top: 10px; padding: 9px 22px;
+  border-radius: 10px; font-size: 14.5px; font-weight: 700;
+}
+html.mobile .mc-action.is-remind { background: var(--accent-dim); color: var(--text); border: 1px solid var(--accent-edge); }
+html.mobile .mc-action.is-highlights { background: var(--ov-1); color: var(--text); border: 1px solid var(--line); }
+html.mobile .event-row .card-kebab-slot {
+  position: absolute; top: 2px; right: 2px; margin: 0; z-index: 2;
+}
+html.mobile .event-row .card-kebab { width: 36px; height: 36px; }
+html.mobile .event-row.is-offline { opacity: 0.62; }
+html.mobile .sk-event-row { min-height: 150px; border-radius: 10px; }
+html.mobile .sk-featured { height: 248px; min-height: 248px; border-radius: 10px; }
+
+/* ---------------- channels / highlights / favourites ---------------- */
+html.mobile .grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+html.mobile .card {
+  border-radius: var(--m-radius); padding: 16px;
+  content-visibility: auto; contain-intrinsic-size: auto 128px;
+}
+html.mobile .card-b, html.mobile .card-b.has-epg { height: auto; min-height: 118px; }
+html.mobile .chan-tile-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+html.mobile .chan-tile { min-height: 104px; border-radius: var(--m-radius); padding: 16px 16px 36px; }
+html.mobile .chan-head { margin-bottom: 12px; }
+html.mobile .chan-back { min-height: 44px; }
+html.mobile .hl-grid { grid-template-columns: minmax(0, 1fr); }
+html.mobile .hl-thumb { height: auto; aspect-ratio: 16 / 9; border-radius: 10px; }
+
+/* ---------------- scores ---------------- */
+html.mobile .score-headbar {
+  position: static; background: none; padding: 0; margin-bottom: 12px;
+  display: flex; gap: 10px; align-items: stretch;
+}
+html.mobile .score-search { flex: 1 1 auto; min-width: 0; min-height: 48px; border-radius: 10px; }
+html.mobile .score-search input { font-size: 16px; }
+html.mobile .score-search { padding-right: 4px; }
+html.mobile .score-search-clear {
+  flex: none; width: 44px; height: 44px; padding: 0; border: 0;
+  border-radius: 10px; background: transparent; color: var(--muted);
+  display: grid; place-items: center; cursor: pointer;
+  touch-action: manipulation;
+}
+html.mobile .score-search-clear:active { background: var(--accent-dim); color: var(--text); }
+html.mobile .score-tables-btn { min-height: 48px; padding: 0 18px; border-radius: 10px; flex: none; }
+html.mobile .score-date-strip {
+  display: flex; gap: 8px; overflow-x: auto; overflow-y: hidden;
+  padding: 2px 2px 8px; margin: 0 -2px;
+  -webkit-overflow-scrolling: touch; scrollbar-width: none;
+  touch-action: pan-x pan-y;
+}
+html.mobile .score-date { flex: 0 0 62px; min-height: 62px; border-radius: 10px; }
+html.mobile .score-chips {
+  display: flex; gap: 8px; overflow-x: auto; overflow-y: hidden;
+  padding: 2px 2px 8px; margin: 0 -2px;
+  -webkit-overflow-scrolling: touch; scrollbar-width: none;
+  touch-action: pan-x pan-y;
+}
+html.mobile .score-chip { flex: none; padding: 9px 16px; font-size: 14px; border-radius: var(--m-chip); }
+html.mobile .score-group { margin-bottom: 22px; }
+html.mobile .score-group-head { margin: 0 2px 10px; }
+html.mobile .score-row {
+  gap: 10px; padding: 14px; border-radius: var(--m-radius);
+  min-height: 64px; content-visibility: auto;
+  contain-intrinsic-size: auto 72px;
+}
+html.mobile .score-detail { border-radius: var(--m-radius); padding: 16px 14px; }
+html.mobile .score-detail-toggle { width: 44px; height: 44px; }
+html.mobile .score-backbar { top: 0; margin: -4px 0 12px; padding: 6px 0 10px; background: var(--bg); }
+html.mobile .score-back-btn, html.mobile .score-match-bell { width: 44px; height: 44px; }
+html.mobile .score-backbar-slot { width: 44px; height: 44px; }
+html.mobile .score-row .score-match-bell { width: 42px; height: 42px; }
+html.mobile .score-search-filter { min-height: 42px; padding: 9px 20px; font-size: 14px; }
+html.mobile .score-match-card { border-radius: 10px; padding: 20px 14px; }
+html.mobile .score-scorers,
+html.mobile .score-lineups-grid,
+html.mobile .score-subs-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+html.mobile .score-squad-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+html.mobile .score-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+html.mobile .score-table { min-width: 520px; }
+html.mobile .score-more, html.mobile .score-showall { min-height: 48px; width: 100%; }
+html.mobile .score-sub-row, html.mobile .score-event { min-height: 44px; }
+
+/* ---------------- IPTV (Option A) ----------------
+   Playlists at the top under the title, compact cards, and the
+   New/Custom options in the 3-dot menu — no New buttons or
+   Custom/Playlists section heads on the page. */
+html.mobile #iptvList { display: flex; flex-direction: column; }
+html.mobile #iptvList .iptv-head { order: 0; }
+html.mobile #iptvError { order: 1; }
+html.mobile #iptvListBody { order: 2; }
+html.mobile #iptvRestore { order: 3; }
+html.mobile #iptvEmpty { order: 4; }
+html.mobile #iptvCustomSec { order: 5; display: none; }
+html.mobile #iptvCustomSec.open { display: block; }
+html.mobile .iptv-playlists-head { display: none; }
+html.mobile .iptv-head {
+  flex-direction: row; flex-wrap: nowrap; align-items: flex-start;
+  justify-content: space-between; gap: 12px; margin-bottom: 14px;
+}
+html.mobile .iptv-title { font-size: 26px; }
+html.mobile .iptv-menu-wrap { position: relative; margin-left: auto; align-self: flex-start; flex: none; }
+html.mobile .iptv-menu-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 48px; height: 48px; border-radius: var(--m-radius);
+  background: var(--card); border: 1px solid var(--line); color: var(--text);
+}
+html.mobile .iptv-menu {
+  display: none; position: absolute; right: 0; top: calc(100% + 8px);
+  z-index: 60; width: min(300px, calc(100vw - 32px));
+  flex-direction: column; gap: 0; padding: 6px;
+  background: var(--card); border: 1px solid var(--line);
+  border-radius: 12px; box-shadow: 0 18px 48px rgba(0, 0, 0, .45);
+}
+html.mobile .iptv-menu-wrap.open .iptv-menu { display: flex; }
+html.mobile .iptv-menu-item {
+  display: flex; align-items: center; justify-content: flex-start;
+  gap: 14px; width: 100%; min-height: 52px; padding: 10px 14px;
+  background: transparent; border: 0; border-radius: var(--m-radius);
+  color: var(--text); font-size: 15.5px; font-weight: 600; text-align: left;
+}
+html.mobile .iptv-menu-item + .iptv-menu-item { border-top: 1px solid var(--line); border-radius: 0; }
+html.mobile .iptv-menu-item:active { background: var(--card2); }
+html.mobile .iptv-menu-plus { display: inline; font-size: 19px; font-weight: 400; line-height: 1; }
+html.mobile .iptv-menu-custom { display: flex; }
+html.mobile .iptv-actions { margin-left: 0; width: 100%; flex-direction: column; gap: 10px; }
+html.mobile .iptv-actions .btn { width: 100%; min-height: 50px; }
+html.mobile .iptv-sec-head { margin: 20px 0 10px; }
+html.mobile .iptv-row, html.mobile .iptv-cat, html.mobile .iptv-restore {
+  border-radius: var(--m-radius); padding: 16px; min-height: 64px;
+  content-visibility: auto; contain-intrinsic-size: auto 76px;
+}
+/* Compact card: name + badge, URL on ONE truncated line (never the
+   vertical letter stack the squeezed flex row produced), updated
+   line, then Edit / Refresh / Delete in thirds. */
+html.mobile .iptv-row {
+  flex-direction: column; align-items: stretch; gap: 12px;
+  margin-bottom: 12px; contain-intrinsic-size: auto 150px;
+}
+html.mobile .iptv-row-main { width: 100%; min-width: 0; }
+html.mobile .iptv-row-name { font-size: 17px; flex-wrap: nowrap; min-width: 0; }
+html.mobile .iptv-row-name .badge { flex: none; }
+html.mobile .iptv-row-sub {
+  display: block; margin-top: 5px; font-size: 13.5px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  word-break: normal;
+}
+html.mobile .iptv-row-btns { display: flex; gap: 10px; width: 100%; }
+html.mobile .iptv-row-btns .iptv-row-btn { flex: 1 1 0; min-width: 0; }
+html.mobile .iptv-row-btn, html.mobile .iptv-edit-btn { min-height: 48px; }
+html.mobile .custom-row .custom-row-ico { display: none; }
+html.mobile .badge.custom-badge {
+  background: var(--card2); color: var(--text); border: 1px solid var(--line);
+}
+html.mobile .iptv-restore { flex-wrap: wrap; }
+html.mobile .iptv-restore .iptv-row-btn { width: 100%; }
+html.mobile .settings-card.iptv-form,
+html.mobile .iptv-form {
+  width: 100%; max-width: 560px; margin: 0 auto;
+  border-radius: var(--m-radius); padding: 18px 16px;
+}
+html.mobile .set-row { padding: 12px 0; }
+html.mobile .iptv-input { min-height: 50px; border-radius: 10px; padding: 10px 14px; width: 100%; }
+html.mobile .custom-ch-row { min-height: 60px; border-radius: var(--m-radius); padding: 12px 14px; }
+html.mobile .iptv-ep-row { min-height: 52px; }
+
+/* ---------------- watch page ---------------- */
+html.mobile .wp { flex-direction: column; gap: 18px; padding: 4px 0 20px; }
+html.mobile .wp-main, html.mobile .wp-side { width: 100%; }
+html.mobile .wp-side { position: static; max-height: none; overflow: visible; }
+html.mobile .wp-title { font-size: 21px; line-height: 1.25; }
+html.mobile .wp-actions { flex-wrap: wrap; gap: 10px; }
+html.mobile .wp-pill { min-height: 44px; padding: 10px 16px; }
+html.mobile .wp-rec { min-height: 64px; }
+
+/* ---------------- settings: dedicated pages ----------------
+   shell.js already switches the sheet to narrow-list / narrow-page
+   under 860px (option list, then one category page with its own
+   back button). Mobile makes that sheet the whole screen and
+   centres the column, per the standing settings rule. */
+html.mobile .stg-overlay {
+  top: 0; padding: 0; place-items: stretch;
+  z-index: 135; /* over the header, under the bottom nav */
+}
+/* The overlay lives inside .app-main, whose stacking context sits
+   under the header; lift the whole column while settings are open
+   so the sheet (and its own back/close head) covers the header. */
+html.mobile body.settings-open .app-main { z-index: 130; }
+html.mobile .stg-scrim, html.mobile .settings-backdrop { display: none; }
+/* [data-theme] in the selector: anifam-shell's light rule
+   (:root[data-theme="light"] #view-settings.stg, translucent
+   color-mix) otherwise outranks this and the page bleeds through
+   the full-screen sheet in light theme. */
+html.mobile[data-theme] #view-settings.stg-sheet {
+  width: 100%; height: 100dvh; max-height: none;
+  border: 0; border-radius: 0; background: var(--bg);
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: var(--m-nav-h);
+}
+html.mobile .stg-head { min-height: 56px; padding: 0 8px 0 16px; }
+html.mobile .stg-head-btn { width: 44px; height: 44px; border-radius: 50%; }
+html.mobile .stg-nav { padding: 10px var(--m-pad) 24px; background: none; border-right: 0; }
+html.mobile .stg-search { min-height: 48px; border-radius: 10px; }
+html.mobile .stg-search-input { font-size: 16px; }
+html.mobile .stg-search-key { display: none; }
+html.mobile .stg-nav-group { padding: 18px 4px 8px; }
+html.mobile .stg-nav-row { min-height: 54px; height: auto; border-radius: 10px; padding: 8px 12px; font-size: 15.5px; }
+html.mobile .stg-nav-row.sub { min-height: 50px; }
+html.mobile .stg-column {
+  width: min(560px, calc(100% - 32px)); margin: 0 auto;
+  padding: 18px 0 36px;
+}
+html.mobile .stg-row, html.mobile .stg-link-row { min-height: 60px; }
+html.mobile .stg-row { gap: 14px; }
+html.mobile .stg-ctl .btn, html.mobile .stg-dd-btn { min-height: 44px; }
+html.mobile .stg-seg { min-height: 44px; }
+html.mobile .stg-seg button, html.mobile .seg-btn { min-height: 40px; padding: 8px 14px; }
+html.mobile .thm-grid { grid-template-columns: minmax(0, 1fr); }
+html.mobile .thm-card { min-height: 64px; border-radius: var(--m-radius); }
+html.mobile .stg-card-grid { grid-template-columns: minmax(0, 1fr); }
+html.mobile .stg-modal-backdrop { padding: 18px; }
+html.mobile .stg-modal { width: 100%; max-width: 440px; border-radius: 12px; background: var(--card); }
+html.mobile .stg-modal-row .btn { min-height: 50px; flex: 1; }
+
+/* ---------------- More sheet (built by mobile.js) ---------------- */
+.m-more-backdrop {
+  position: fixed; inset: 0; z-index: 150;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex; align-items: flex-end; justify-content: center;
+}
+.m-more-backdrop[hidden] { display: none; }
+.m-more-sheet {
+  width: 100%; max-width: 560px; max-height: 88dvh;
+  overflow-y: auto; overscroll-behavior: contain;
+  background: var(--bg); color: var(--text);
+  border: 1px solid var(--line); border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+  padding: 10px var(--m-pad) calc(18px + env(safe-area-inset-bottom, 0px));
+}
+.m-more-grab {
+  width: 40px; height: 4px; border-radius: 999px;
+  background: var(--line-2, var(--line)); margin: 2px auto 12px;
+}
+.m-more-title { margin: 0 4px 6px; font-size: 20px; font-weight: 800; letter-spacing: -0.3px; }
+.m-more-group {
+  margin: 18px 4px 8px; font-size: 12px; font-weight: 700;
+  letter-spacing: 1px; text-transform: uppercase; color: var(--muted);
+}
+.m-more-row {
+  display: flex; align-items: center; gap: 13px; width: 100%;
+  min-height: 52px; padding: 8px 12px;
+  background: none; border: 0; border-radius: 10px;
+  color: var(--text); font: inherit; font-size: 16px; font-weight: 600;
+  text-align: left; cursor: pointer;
+}
+.m-more-row:active { background: var(--ov-1); }
+.m-more-row .m-more-ico { flex: none; display: grid; place-items: center; color: var(--muted); }
+.m-more-row .m-more-ico svg { width: 21px; height: 21px; }
+.m-more-row .m-more-lbl { flex: 1; min-width: 0; }
+.m-more-row .m-more-chev { flex: none; color: var(--muted); display: grid; place-items: center; }
+.m-more-row .m-more-chev svg { width: 16px; height: 16px; }
+.m-more-row.on { color: var(--accent); }
+.m-more-row.on .m-more-ico { color: var(--accent); }
+.m-more-ver { margin: 20px 4px 0; color: var(--muted); font-size: 13px; }
+
+/* ---------------- Favourites page (built by mobile.js) ----------------
+   Dedicated full-screen page over the shell (above the bottom nav
+   and More sheet); theme tokens only, so dark/light match. */
+.m-favs-page {
+  position: fixed; inset: 0; z-index: 160;
+  overflow-y: auto; overscroll-behavior: contain;
+  background: var(--bg); color: var(--text);
+  padding: env(safe-area-inset-top, 0px) var(--m-pad)
+    calc(24px + env(safe-area-inset-bottom, 0px));
+}
+.m-favs-page[hidden] { display: none; }
+.m-favs-head {
+  display: flex; align-items: center; gap: 6px;
+  min-height: 56px; margin: 0 -8px;
+}
+.m-favs-back {
+  width: 44px; height: 44px; flex: none;
+  display: grid; place-items: center;
+  border: 0; border-radius: 50%; background: none;
+  color: var(--text); cursor: pointer;
+}
+.m-favs-back svg { width: 24px; height: 24px; }
+.m-favs-back:active { background: var(--ov-1); }
+.m-favs-title { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -0.3px; }
+.m-favs-group {
+  margin: 22px 4px 8px; font-size: 12px; font-weight: 700;
+  letter-spacing: 1px; text-transform: uppercase; color: var(--muted);
+}
+.m-favs-list { display: flex; flex-direction: column; gap: 8px; }
+.m-fav-row {
+  display: flex; align-items: stretch; gap: 2px;
+  background: var(--m-card); border: 1px solid var(--line);
+  border-radius: var(--m-radius); overflow: hidden;
+}
+.m-fav-main {
+  flex: 1; min-width: 0;
+  display: flex; align-items: center; gap: 13px;
+  min-height: 64px; padding: 10px 4px 10px 14px;
+  border: 0; background: none; color: var(--text);
+  font: inherit; text-align: left; cursor: pointer;
+}
+.m-fav-main:active { background: var(--ov-1); }
+.m-fav-logo {
+  width: 44px; height: 44px; flex: none;
+  border-radius: 12px; object-fit: contain;
+  background: var(--ov-1);
+}
+.m-fav-initial {
+  display: grid; place-items: center;
+  font-size: 18px; font-weight: 800; color: var(--accent);
+}
+.m-fav-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.m-fav-name {
+  font-size: 16px; font-weight: 650; line-height: 1.3;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.m-fav-sub {
+  font-size: 13px; color: var(--muted); line-height: 1.35;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.m-fav-chev { flex: none; display: grid; place-items: center; color: var(--muted); }
+.m-fav-chev svg { width: 16px; height: 16px; }
+.m-fav-remove {
+  width: 52px; flex: none;
+  display: grid; place-items: center;
+  border: 0; background: none; color: var(--accent); cursor: pointer;
+}
+.m-fav-remove svg { width: 22px; height: 22px; }
+.m-fav-remove:active { background: var(--ov-1); }
+.m-favs-empty {
+  display: flex; flex-direction: column; align-items: center;
+  text-align: center; padding: 72px 24px 24px;
+}
+.m-favs-empty-ico { color: var(--muted); display: grid; place-items: center; }
+.m-favs-empty-ico svg { width: 44px; height: 44px; }
+.m-favs-empty-title { margin: 16px 0 6px; font-size: 18px; font-weight: 750; }
+.m-favs-empty-sub { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.5; max-width: 300px; }
+
+/* ---------------- splash (built by mobile.js) ---------------- */
+.m-splash {
+  position: fixed; inset: 0; z-index: 400;
+  display: grid; place-items: center;
+  background: var(--bg);
+  opacity: 1; transition: opacity 320ms ease;
+}
+.m-splash img { width: 96px; height: 96px; border-radius: 24px; display: block; }
+.m-splash.m-splash-done { opacity: 0; pointer-events: none; }
+
+/* ---------------- toast / modal / menus ---------------- */
+html.mobile #toast, html.mobile #toast-stack {
+  bottom: calc(var(--m-nav-h) + 14px);
+  max-width: calc(100vw - 32px); border-radius: 10px;
+  background: var(--card);
+}
+html.mobile .modal-backdrop { padding: 18px; }
+html.mobile .modal { width: 100%; max-width: 440px; border-radius: 12px; background: var(--card); }
+html.mobile .source-menu { display: none !important; } /* source box replaces it */
+
+/* ---------------- player / multi-view sizing ----------------
+   Chrome itself is the player agent's piece; the shell only keeps
+   the surfaces clear of the header and bottom nav. */
+html.mobile #player-root { top: 0; }
+html.mobile body.player-mode #player-root { top: 0; }
+html.mobile #player-root.mini {
+  inset: auto 12px calc(var(--m-nav-h) + 12px) auto;
+  width: min(320px, calc(100vw - 24px)); height: auto;
+  aspect-ratio: 16 / 9; border-radius: 10px;
+}
+html.mobile #multiview { top: 0; }
+html.mobile .mv-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; overflow-y: auto; }
+html.mobile .mv-layout-2x2, html.mobile .mv-layout-1p1 { grid-template-columns: minmax(0, 1fr); }
+html.mobile .mv-layout-1p1 .mv-tile:first-child { grid-row: auto; }
+html.mobile .mv-tile { aspect-ratio: 16 / 9; min-height: 0; }
+html.mobile .mv-tool-btn { min-height: 44px; }
+
+@media (prefers-reduced-motion: reduce) {
+  html.mobile .m-splash { transition: none; }
+}
+
+html.mobile .app-main { background: none; }
+
+/* Centre notes mobile.js injects when the row DOM has no
+   kickoff / FT / clock of its own (see tagRow). */
+.m-kickoff { font-size: 24px; white-space: nowrap; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--text); }
+.m-kickoff-day { color: var(--muted); font-size: 13.5px; font-weight: 600; }
+.m-ft { color: var(--muted); font-size: 14px; font-weight: 700; letter-spacing: 0.6px; }
+.m-live-note { color: var(--live); font-size: 13px; font-weight: 800; letter-spacing: 1.2px; }
+html.mobile .event-row:has(.mc-clock) .m-live-note,
+html.mobile .event-row:not(.m-noscore) .m-live-note { display: none; }
+html.mobile .event-row[data-m-status="upcoming"] .mc-action.is-remind { margin-top: 12px; }
+
+/* Channel category boxes: two across on a phone. */
+html.mobile .cat-box-grid,
+html.mobile .cat-box-grid.src-playz { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+html.mobile .cat-box {
+  flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; gap: 10px; min-height: 118px; padding: 18px 10px;
+  border-radius: var(--m-radius);
+}
+html.mobile .cat-box:hover { transform: none; }
+html.mobile .cat-box-logo { width: 54px; height: 54px; }
+html.mobile .meda-genre-main { align-items: center; text-align: center; }
+html.mobile .cat-box-name { white-space: normal; font-size: 15px; }
+html.mobile .poster-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+html.mobile .broadcaster-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+html.mobile .tile-logo { width: 62px; height: 62px; }
+html.mobile .tile-name { max-width: 100%; white-space: normal; }
+
+/* Scores rows in the same Row D shape as Home. */
+html.mobile .score-row {
+  position: relative; display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-areas: "crest1 centre crest2" "name1 centre name2" "meta meta meta";
+  column-gap: 8px; row-gap: 7px;
+  padding: 18px 14px 14px; border-radius: 10px; text-align: center;
+  contain-intrinsic-size: auto 168px;
+}
+html.mobile .score-teams { display: contents; }
+html.mobile .score-crest { width: 48px; height: 48px; justify-self: center; font-size: 12px; }
+html.mobile .score-teams > :nth-child(1) { grid-area: crest1; }
+html.mobile .score-teams > :nth-child(2) { grid-area: name1; }
+html.mobile .score-teams > :nth-child(5) { grid-area: crest2; }
+html.mobile .score-teams > :nth-child(6) { grid-area: name2; }
+html.mobile .score-teams .team-name {
+  white-space: normal; font-size: 15.5px; font-weight: 650; line-height: 1.25;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+html.mobile .score-num { grid-area: centre; align-self: center; font-size: 27px; line-height: 1; }
+html.mobile .score-teams > :nth-child(3) { transform: translateX(-20px); }
+html.mobile .score-teams > :nth-child(7) { transform: translateX(20px); }
+html.mobile .ev-vs { grid-area: centre; align-self: center; justify-self: center; font-size: 13px; }
+html.mobile .score-text { grid-area: centre; align-self: center; font-size: 17px; text-align: center; }
+/* scoreText variant has no number spans: crest2/name2 shift up. */
+html.mobile .score-row:has(.score-text) .score-teams > :nth-child(4) { grid-area: crest2; }
+html.mobile .score-row:has(.score-text) .score-teams > :nth-child(5) { grid-area: name2; }
+html.mobile .score-meta {
+  grid-area: meta; display: flex; align-items: center; justify-content: center;
+  gap: 12px; margin-top: 6px; flex-wrap: wrap;
+}
+html.mobile .score-watch-btn { min-height: 44px; padding: 10px 24px; }
+html.mobile .score-detail-toggle { position: absolute; top: 4px; right: 4px; }
+
+/* Android: no keyboard shortcuts page (desktop-only). */
+html.mobile .stg-nav-row[data-cat="shortcuts"],
+html.mobile .stg-page[data-page="shortcuts"] { display: none !important; }
+
+html.mobile { --brand: var(--accent); }
+
+/* ---------------- boot layout (static, index.html) ----------------
+   First frame = main layout skeleton, same geometry as the real
+   header / sport chips / featured / rows / bottom nav, so removing it
+   once mobile.js has built the chrome changes nothing on screen.
+   No logo splash on top of it any more. */
+.m-boot { display: none; }
+html.mobile .m-boot {
+  position: fixed; inset: 0; z-index: 390;
+  display: flex; flex-direction: column;
+  background: var(--bg);
+  padding: env(safe-area-inset-top, 0px) var(--m-pad) 0;
+  /* Preload scroll lock (Shihab 2026-12-26): scrolling during
+     preload revealed the page below via scroll chaining.
+     The overlay takes no touch scroll, clips its own rows,
+     and html.m-booting locks the page until dropBoot. */
+  overflow: hidden;
+  touch-action: none;
+  overscroll-behavior: none;
+}
+html.mobile.m-booting,
+html.mobile.m-booting body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+html.mobile.m-booting .app-main { overflow: hidden; }
+html.mobile .m-boot-head {
+  height: var(--m-head-h); flex: none;
+  display: flex; align-items: center; gap: 9px;
+  margin: 0 -4px 0 0;
+}
+html.mobile .m-boot-logo {
+  width: 32px; height: 32px; border-radius: 9px; flex: none;
+  background: url("assets/logo-dark.svg?v=vp2") center / cover no-repeat;
+}
+html.mobile[data-theme="light"] .m-boot-logo {
+  background-image: url("assets/logo.svg?v=vp2");
+}
+html.mobile .m-boot-name {
+  flex: none; font-size: 18px; font-weight: 800; letter-spacing: -0.3px;
+  color: var(--text);
+}
+html.mobile .m-boot-name span { color: var(--accent); }
+html.mobile .m-boot-ico {
+  width: 44px; height: 44px; border-radius: 50%; flex: none;
+  background: var(--ov-1);
+}
+html.mobile .m-boot-flex { flex: 1; }
+html.mobile .m-boot-srcbox {
+  flex: none; width: 104px; height: 40px; border-radius: 10px;
+  background: var(--m-card); border: 1px solid var(--line);
+}
+html.mobile .m-boot-chips {
+  display: flex; gap: 8px; padding: 14px 0 10px; flex: none;
+  overflow: hidden;
+}
+html.mobile .m-boot-chip {
+  flex: none; width: 104px; height: 44px; border-radius: var(--m-chip);
+  background: var(--m-card); border: 1px solid var(--line);
+}
+html.mobile .m-boot-chip.on { background: var(--accent); border-color: var(--accent); }
+html.mobile .m-boot-featured {
+  flex: none; height: 248px; min-height: 248px; margin-top: 2px;
+  border-radius: 10px; border: 1px solid var(--line);
+  background: var(--m-card);
+  padding: 18px; display: flex; flex-direction: column; gap: 12px;
+}
+html.mobile .m-boot-line {
+  display: block; height: 14px; border-radius: 7px; background: var(--ov-2, var(--ov-1));
+}
+html.mobile .m-boot-line.w40 { width: 40%; }
+html.mobile .m-boot-line.w55 { width: 55%; }
+html.mobile .m-boot-line.w80 { width: 80%; }
+html.mobile .m-boot-line.big { height: 26px; border-radius: 10px; }
+html.mobile .m-boot-btn {
+  margin-top: auto; height: 52px; border-radius: 10px; background: var(--accent);
+  opacity: 0.55;
+}
+html.mobile .m-boot-row {
+  flex: none; height: 118px; margin-top: 12px;
+  border-radius: var(--m-radius); border: 1px solid var(--line);
+  background: var(--m-card);
+}
+html.mobile .m-boot-chips.sports { padding: 14px 0 12px; }
+html.mobile .m-boot-chip.sport { width: 96px; }
+html.mobile .m-boot-chip.sport.on { background: var(--text); border-color: var(--text); }
+html.mobile .m-boot-counts { flex: none; height: 20px; margin: 12px 2px 4px; width: 55%; border-radius: 6px; background: var(--ov-1); }
+html.mobile .m-boot-nav {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  height: var(--m-nav-h);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
+  background: var(--bg); border-top: 1px solid var(--line);
+}
+html.mobile .m-boot-nav span {
+  width: 23px; height: 23px; margin: auto; border-radius: 7px;
+  background: var(--ov-1);
+}
+html.mobile .m-boot-nav span:first-child { background: var(--accent); opacity: 0.7; }
+
+/* Scores boxes / search preload / follows (2026-12-23). */
+html.mobile .score-notify-btn { width: 48px; height: 48px; min-height: 48px; }
+html.mobile .score-tables-btn { padding: 0 14px; }
+html.mobile .score-suggest { max-height: 68dvh; margin-bottom: 12px; }
+html.mobile .score-box { border-radius: var(--m-radius); padding: 15px 14px; margin-bottom: 12px; }
+html.mobile .score-suggest .score-box { padding: 11px 12px; }
+html.mobile .score-item-main { min-height: 56px; }
+html.mobile .score-team-hero { padding: 20px 14px 16px; }
+html.mobile .score-follow-btn { min-height: 46px; padding: 10px 26px; }
+html.mobile .score-sub-match { min-height: 58px; padding: 10px 2px; }
+html.mobile .score-sub-match-teams { gap: 7px; }
+html.mobile .score-sub-match-teams .score-crest { width: 32px; height: 32px; }
+html.mobile .score-sub-match-teams b { font-size: 13.5px; }
+html.mobile .score-sub-match-score { min-width: 46px; font-size: 13.5px; }
+html.mobile .score-notify-row { min-height: 62px; }
+html.mobile .score-squad-grid .score-sub-row { min-width: 0; }
+html.mobile .score-squad-grid .score-sub-row-text { min-width: 0; }
+html.mobile .score-search-filters { overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+html.mobile .score-search-filters::-webkit-scrollbar { display: none; }
+html.mobile .score-search-filter { flex: none; }
+html.mobile .score-table .score-crest { width: 26px; height: 26px; font-size: 8px; }
+html.mobile .score-item-main .score-crest { width: 38px; height: 38px; }
+html.mobile .score-sub-match-teams .score-crest { width: 34px; height: 34px; }
+html.mobile .score-table.compact { min-width: 0; }
+html.mobile .score-table.compact th:nth-child(4), html.mobile .score-table.compact td:nth-child(4),
+html.mobile .score-table.compact th:nth-child(5), html.mobile .score-table.compact td:nth-child(5),
+html.mobile .score-table.compact th:nth-child(6), html.mobile .score-table.compact td:nth-child(6) { display: none; }
+
+/* Dedicated option tabs + clean rows (mobile). */
+html.mobile .score-tabbar {
+  top: 56px; margin-bottom: 12px;
+  /* Team tabs swipe fore/aft like Trending (Shihab
+     2026-12-23 ~23:56 Dhaka): native pan-x, no snap-back. */
+  touch-action: pan-x pan-y;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+html.mobile .score-tab { min-height: 44px; font-size: 14px; }
+html.mobile .score-sub-match { min-height: 0; padding: 12px 0; }
+html.mobile .score-sub-match-teams { grid-template-columns: 30px minmax(0,1fr) 50px minmax(0,1fr) 30px; gap: 8px; }
+html.mobile .score-sub-match-teams .score-crest { width: 30px; height: 30px; font-size: 9px; }
+html.mobile .score-sub-match-teams b { font-size: 13.5px; }
+
+html.mobile .featured { touch-action: pan-y; }
+
+/* Boot fade + carousel motion (Shihab 2026-12-23 video). */
+html.mobile .m-boot { transition: opacity 0.18s ease; }
+html.mobile .m-boot.m-boot-done { opacity: 0; pointer-events: none; }
+html.mobile .featured-track { position: absolute; inset: 0; display: flex; will-change: transform; }
+html.mobile .featured-track > .featured-info { flex: 0 0 100%; width: 100%; }
+html.mobile .featured-in { animation: none; }
+
+/* More full page, proxy rows stacked. */
+html.mobile .m-more-backdrop { background: var(--bg); align-items: stretch; }
+html.mobile .m-more-page {
+  max-width: none; max-height: none; height: 100dvh;
+  border: 0; border-radius: 0;
+  padding-top: calc(14px + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+}
+html.mobile .m-more-head { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; }
+html.mobile .m-more-head .m-more-title { margin: 0; font-size: 24px; }
+html.mobile .m-more-back {
+  width: 44px; height: 44px; flex: none; display: grid; place-items: center;
+  border: 1px solid var(--line); border-radius: 999px;
+  background: var(--card); color: var(--text); cursor: pointer;
+}
+html.mobile .m-more-back svg { width: 20px; height: 20px; }
+/* Network proxy: label above, field full width — fields were
+   squeezed/misplaced beside labels on phone. */
+html.mobile .stg-row:has(.iptv-input),
+html.mobile .stg-row:has(.set-select) {
+  flex-direction: column; align-items: stretch; gap: 8px;
+}
+html.mobile .stg-row:has(.iptv-input) .stg-ctl,
+html.mobile .stg-row:has(.set-select) .stg-ctl { width: 100%; }
+html.mobile .stg-row .iptv-input,
+html.mobile .stg-row .set-select { width: 100%; min-height: 50px; }
+html.mobile .score-match-controls .score-seg-group { flex: 1; }
+html.mobile .score-match-controls .score-seg { flex: 1; min-height: 42px; padding: 8px 6px; }
+html.mobile .stg-ctl:has(.set-select) { width: 100%; }
+html.mobile .stg-row .set-select { display: block; width: 100%; }
+
+
+/* Option B corners (Shihab 2026-12-23): chapna boxes whole app —
+   box 10px, tab track 12 / tab 9, chips 10, header source box 10.
+   True circles stay round: crests, avatars, icon buttons, dots,
+   toggles. Base sheets load before this file, so these win. */
+html.mobile .score-box, html.mobile .score-sub-card,
+html.mobile .score-match-card, html.mobile .score-detail,
+html.mobile .score-trending-card, html.mobile .score-pitch,
+html.mobile .score-starters-pitch, html.mobile .cat-box,
+html.mobile .broadcaster-box, html.mobile .poster-img,
+html.mobile .poster-tile .tile-ph, html.mobile .menu,
+html.mobile .sk-block, html.mobile .sk-hero,
+html.mobile .settings-card, html.mobile .stg-card,
+html.mobile .server-row, html.mobile .wp-server,
+html.mobile .upnext-card, html.mobile .fav-card {
+  border-radius: var(--m-radius);
+}
+html.mobile .score-tabbar, html.mobile .score-seg-group,
+html.mobile .seg, html.mobile .stg-seg {
+  border-radius: var(--m-tab-track);
+}
+html.mobile .score-tab, html.mobile .score-seg,
+html.mobile .seg-btn, html.mobile .stg-seg button {
+  border-radius: var(--m-tab);
+}
+html.mobile .score-comp-select, html.mobile .score-search-filter,
+html.mobile .score-follow-btn, html.mobile .score-detail-retry,
+html.mobile .featured .btn, html.mobile .btn.small {
+  border-radius: var(--m-chip);
+}
+html.mobile .m-source-box { border-radius: 10px; }
+
+/* Trending now, final (Shihab phone video 2026-12-23,
+   v1.1.13 still broken): cards were 236x177 on a 390px
+   phone and touch swipe snapped back — shell.js drag-lock
+   whitelist missed this row and reset scrollLeft to 0 on
+   every scroll (fixed there). Smaller card, next card
+   clearly peeking, native horizontal scroll settling one
+   card at a time. No JS drag on touch. */
+html.mobile .score-trending-row {
+  touch-action: pan-x pan-y;
+  scroll-snap-type: x mandatory;
+  scroll-padding-left: 2px;
+  overscroll-behavior-x: contain;
+  gap: 10px;
+}
+html.mobile .score-trending-row.dragging { scroll-snap-type: none; }
+html.mobile .score-trending-card {
+  flex: 0 0 min(66%, 230px);
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  gap: 7px;
+  padding: 11px 12px;
+  min-width: 0;
+}
+html.mobile .score-trending-league { min-width: 0; font-size: 11px; }
+html.mobile .score-trending-league .score-crest { width: 20px; height: 20px; font-size: 7px; }
+html.mobile .score-trending-league-name {
+  min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+html.mobile .score-trending-teams {
+  grid-template-columns: 26px minmax(0, 1fr) auto; gap: 5px 8px;
+}
+html.mobile .score-trending-teams .score-crest {
+  width: 26px; height: 26px; font-size: 8px; justify-self: start;
+}
+html.mobile .score-trending-teams b { min-width: 0; font-size: 13px; }
+html.mobile .score-trending-score { font-size: 17px; }
+
+/* Source picker: floating popup over the current page
+   (Shihab 2026-12-23 ~23:32 Dhaka). It reuses .m-more-*
+   chrome, but the More full-page rule above
+   (background: var(--bg); align-items: stretch) also hit
+   this backdrop, stretching the sheet full-height over an
+   opaque background — looked like a new window hiding the
+   whole app. Source picker is compact: dim backdrop with
+   the page visible behind, card floating with margins on
+   every side, height fits its five rows only. */
+/* Option C approved Shihab 2026-12-23 ~23:36 Dhaka:
+   top dropdown under the header, right-aligned under the
+   source box, floating over Home (page visible behind dim). */
+html.mobile .m-source-backdrop {
+  background: rgba(0, 0, 0, 0.45);
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: calc(var(--m-head-h) + env(safe-area-inset-top, 0px) + 8px) 12px 12px;
+  box-sizing: border-box;
+}
+html.mobile .m-source-sheet {
+  width: min(300px, calc(100vw - 24px)); max-width: 300px;
+  height: auto; max-height: min(72dvh, 540px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  padding: 8px 14px 14px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+}
+
+/* Sofascore blocked: status + Retry now on one row. */
+.score-status-row { display: flex; align-items: center; gap: 10px; }
+.score-status-row .status { flex: 1 1 auto; min-width: 0; }
+html.mobile .score-retry-now, .score-retry-now {
+  flex: 0 0 auto; align-self: center; height: 36px; min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 10px; border: 1px solid var(--line);
+  background: var(--m-card); color: var(--text);
+  font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.score-retry-now:disabled { opacity: .55; }
+.score-retry-now.hidden { display: none; }
+
+/* League icons must not inherit the 48px mobile crest size
+   (html.mobile .score-crest out-specified the league rules,
+   so LaLiga/UCL icons rendered huge in match rows). */
+html.mobile .score-league-icon .score-crest { width: 26px; height: 26px; font-size: 8px; }
+html.mobile .score-meta-league .score-crest { width: 18px; height: 18px; font-size: 6px; }
+html.mobile .score-comp-group-head .score-league-icon .score-crest { width: 34px; height: 34px; font-size: 10px; }
+html.mobile .score-comp-select .score-crest { width: 22px; height: 22px; font-size: 7px; }
+html.mobile .score-comp-row .score-crest { width: 26px; height: 26px; font-size: 8px; }
+html.mobile .score-comp-head .score-crest,
+html.mobile .score-trophy-row .score-crest { width: 28px; height: 28px; font-size: 8px; }
+html.mobile .score-grouped-team .score-crest { width: 26px; height: 26px; font-size: 8px; }
+html.mobile .score-grouped-when { width: 54px; }
+
+/* Pull to refresh spinner (mobile.js): fixed circle under the
+   header, follows the finger, spins while refreshing. */
+.m-ptr {
+  position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 8px);
+  z-index: 300; width: 40px; height: 40px; border-radius: 50%;
+  display: grid; place-items: center; pointer-events: none;
+  background: var(--card); border: 1px solid var(--line);
+  box-shadow: 0 6px 18px rgba(0,0,0,.28);
+  transform: translate(-50%, -52px); opacity: 0;
+  transition: opacity .15s ease;
+}
+.m-ptr-spin {
+  width: 20px; height: 20px; border-radius: 50%;
+  border: 2.5px solid var(--line); border-top-color: var(--muted);
+  display: block;
+}
+.m-ptr-ready .m-ptr-spin { border-top-color: var(--accent); }
+.m-ptr-spinning .m-ptr-spin {
+  border-top-color: var(--accent);
+  animation: m-ptr-rot .7s linear infinite;
+}
+@keyframes m-ptr-rot { to { transform: rotate(360deg); } }
+
+/* Native PiP window (Shihab 2026-12-24): the whole activity
+   shrinks, so show the video alone, full-window, no chrome,
+   no header/nav/servers. Pause + close are native PiP actions.
+   Visibility, never display:none on ancestors: the player root
+   lives inside the watch slot (.app-main > #view-watch), so
+   hiding .app-main hid the video too — the black PiP window
+   (Shihab video 2026-12-25). A visible child of a hidden
+   ancestor still paints; display:none would not. */
+html.mobile body.pip-mode { background: #000 !important; }
+html.mobile body.pip-mode * { visibility: hidden !important; }
+html.mobile body.pip-mode #player-root,
+html.mobile body.pip-mode #player-root video {
+  visibility: visible !important;
+}
+html.mobile body.pip-mode #player-root {
+  position: fixed !important; inset: 0 !important;
+  left: 0 !important; top: 0 !important;
+  right: auto !important; bottom: auto !important;
+  transform: none !important;
+  width: 100vw !important; height: 100dvh !important;
+  max-width: none !important; aspect-ratio: auto !important;
+  margin: 0 !important; border-radius: 0 !important;
+  background: #000 !important; z-index: 999 !important;
+}
+html.mobile body.pip-mode #player-root .player-shell {
+  position: absolute !important; inset: 0 !important;
+  width: 100% !important; height: 100% !important;
+}
+html.mobile body.pip-mode #player-root .player-shell > *:not(video) {
+  display: none !important;
+}
+html.mobile body.pip-mode #player-root video {
+  position: absolute !important; inset: 0 !important;
+  width: 100% !important; height: 100% !important;
+  object-fit: contain !important; background: #000;
+}

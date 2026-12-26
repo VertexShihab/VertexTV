@@ -1,0 +1,26 @@
+# Signing secrets — never commit
+*.keystore
+*.jks
+keystore.properties
+keystore-password.txt
+*password*.txt
+.env
+.env.*
+
+# Build outputs
+target/
+src-tauri/target/
+src-tauri/gen/android/build/
+src-tauri/gen/android/app/build/
+src-tauri/gen/android/app/src/main/jniLibs/
+src-tauri/gen/android/.gradle/
+.gradle/
+*.apk
+*.aab
+
+# Local / generated
+screenshots/
+node_modules/
+dist/
+.DS_Store
+local.properties

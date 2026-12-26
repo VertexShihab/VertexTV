@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Vertex Play splash (Shihab 2026-12-24): FULL logo (dark tile +
+     split V + play triangle) small and centred on a transparent
+     512 canvas (tile ~28% of canvas, V at 78% inside tile (Option C)), so the Android 12+ circular
+     mask never crops it and the whole logo shows at app open. -->
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+    android:src="@drawable/splash_logo"
+    android:gravity="center" />

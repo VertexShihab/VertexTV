@@ -1,0 +1,8 @@
+**/target/
+**/screenshots/
+*.apk
+*.exe
+*.msi
+keystore.properties
+*.keystore
+.sources-private/

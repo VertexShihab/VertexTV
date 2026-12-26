@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VertexTV PiP</title>
+<link rel="icon" type="image/svg+xml" href="assets/logo-dark.svg?v=vp2">
+<link rel="stylesheet" href="pip.css">
+<script>window.__loadVendor=(function(){var S={hls:'vendor/hls.min.js',dash:'vendor/dash.all.min.js',mpegts:'vendor/mpegts.min.js'},G={hls:'Hls',dash:'dashjs',mpegts:'mpegts'},p={};return function(k){if(window[G[k]])return Promise.resolve(window[G[k]]);if(p[k])return p[k];p[k]=new Promise(function(res,rej){var e=document.createElement('script');e.src=S[k];e.onload=function(){res(window[G[k]])};e.onerror=rej;document.head.appendChild(e)});return p[k]}})();</script>
+</head>
+<body>
+<div id="pip-stage">
+  <video id="pip-video" playsinline></video>
+  <header id="pip-top" data-tauri-drag-region="deep">
+    <div id="pip-title-wrap"><div id="pip-title">VertexTV</div><div id="pip-sub"></div></div>
+    <span class="grow"></span>
+    <button id="pip-restore" type="button" title="Back to VertexTV" aria-label="Back to VertexTV"></button>
+    <button id="pip-close" type="button" title="Close PiP" aria-label="Close picture in picture"></button>
+  </header>
+  <div id="pip-loading"><div class="spinner"></div><div id="pip-stage-label">Loading…</div></div>
+  <div id="pip-error" hidden><div id="pip-error-text"></div><button id="pip-retry" type="button">Retry</button></div>
+  <footer id="pip-bottom">
+    <button id="pip-play" type="button" title="Play/Pause" aria-label="Play or pause"></button>
+    <button id="pip-mute" type="button" title="Mute" aria-label="Mute"></button>
+    <label class="opacity" title="Opacity"><span>Opacity</span><input id="pip-opacity" type="range" min="35" max="100" value="100" aria-label="PiP opacity"></label>
+    <span class="grow"></span>
+    <button id="pip-full" type="button" title="Fullscreen" aria-label="Fullscreen"></button>
+  </footer>
+  <div id="pip-resize" title="Resize" aria-hidden="true"></div>
+</div>
+<script src="pip.js"></script>
+</body>
+</html>

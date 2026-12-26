@@ -1,0 +1,22 @@
+# Build output — must never be pushed (project dir is ~4.6 GB mostly target/)
+src-tauri/target/
+target/
+
+# Dependencies
+node_modules/
+
+# OS / editor artefacts
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log
+
+# Internal notes / verification output (kept locally, not in repo)
+BUFFERING-DIAGNOSIS.md
+CLEARKEY-IMPLEMENTATION.md
+PROBE-DASH.md
+SERVERS-AUDIT.md
+WIDEVINE-LICENSE-FLOW.md
+verify-vm.sh
+/screenshots/

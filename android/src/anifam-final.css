@@ -1,0 +1,950 @@
+/* ==========================================================================
+   VertexTV — AniFam final port slice (3B), values from AniFam v2.3.53
+   styles.css / styles-auth.css / gamepad.js / modal.js / dom.js.
+   Fixed colours only: no art backdrop or tint (2026-12-24).
+   Direction: AniFam = reference, VertexTV = target. Loaded last so it
+   wins over styles.css + anifam-shell.css + watch.css where the two
+   disagree. Scrollbars stay hidden (user's earlier VertexTV ask wins
+   over AniFam's 11px visible bars — decision flagged, not flipped).
+   ========================================================================== */
+
+:root { --pill: 999px; }
+
+/* ---- 2. motion / scroll feel ---- */
+.page-enter { animation: page-enter 320ms cubic-bezier(0.215, 0.61, 0.355, 1) both; }
+@keyframes page-enter { from { transform: translateY(18px); } to { transform: translateY(0); } }
+.arrive {
+  animation: arrive-card 559ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation-delay: calc(var(--arrive-i, 0) * 45.5ms);
+}
+.arrive-row { animation-name: arrive-row; }
+@keyframes arrive-card {
+  0% { opacity: 0; transform: translateY(16px); }
+  85% { opacity: 1; }
+  100% { opacity: 1; transform: translateY(0); }
+}
+@keyframes arrive-row {
+  0% { opacity: 0; transform: translateY(10px); }
+  85% { opacity: 1; }
+  100% { opacity: 1; transform: translateY(0); }
+}
+.page-enter.arrive {
+  animation:
+    page-enter 320ms cubic-bezier(0.215, 0.61, 0.355, 1) both,
+    arrive-card 559ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation-delay: 0ms, calc(var(--arrive-i, 0) * 45.5ms);
+  animation-composition: add;
+}
+.page-enter.arrive-row { animation-name: page-enter, arrive-row; }
+body.reduce-motion .page-enter, body.reduce-motion .arrive,
+body.reduce-motion .page-enter, body.reduce-motion .arrive { animation: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .page-enter, .arrive { animation: none !important; }
+  .sk, .skel, .sk-line, .sk-block, .sk-chip { animation: none !important; }
+  .loader::before { animation-duration: 900ms !important; }
+}
+body.reduce-motion .sk, body.reduce-motion .skel { animation: none !important; transition: none !important; }
+@media (prefers-reduced-transparency: reduce) {
+  #sidebar, #topbar, .card-menu, .source-menu, .popover, .stg-dd-menu {
+    -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+  }
+  :root[data-theme="light"] #sidebar, :root[data-theme="light"] #topbar { background: #f6f4f8; }
+  :root[data-theme="dark"] #sidebar, :root[data-theme="dark"] #topbar { background: #0c0a0e; }
+  #topbar::before { display: none; }
+  .card-menu, .source-menu, .popover { background: var(--bg-2); }
+}
+@media (prefers-contrast: more) {
+  #sidebar, #topbar { border-color: var(--line-2); }
+  .side-item.active, .side-match.active { background: var(--ov-3); }
+  .card, .event-row, .hero-card { border-color: var(--line-2); }
+}
+::selection { background: color-mix(in srgb, var(--accent) 50%, transparent); }
+:root[data-theme="light"] ::selection { background: Highlight; color: HighlightText; }
+:focus-visible { outline: 2px solid var(--accent-soft); outline-offset: 2px; }
+input:not([type="checkbox"]):not([type="radio"]):focus-visible,
+textarea:focus-visible { outline: none; }
+
+/* ---- 3. feedback: toast stack / modal / menu / states ---- */
+#toast-stack {
+  position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+  z-index: 210; display: flex; flex-direction: column; align-items: center;
+  gap: 8px; pointer-events: none; max-width: min(560px, calc(100vw - 32px));
+}
+.toast {
+  background: var(--raised); color: var(--text);
+  border: 1px solid var(--line-2); padding: 12px 16px;
+  border-radius: var(--r); box-shadow: var(--shadow);
+  font-size: 13.5px; font-weight: 600; text-align: center;
+  animation: fadein 320ms var(--ease) both;
+}
+#toast.hidden { display: none; }
+@keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+#modal-root { position: fixed; inset: 0; z-index: 200; }
+#modal-root[hidden] { display: none; }
+.modal-backdrop, .stg-modal-backdrop {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  background: rgba(6, 6, 10, 0.8); padding: 24px; z-index: 200;
+}
+.stg-modal-backdrop { position: fixed; }
+.stg-modal-backdrop[hidden] { display: none; }
+.modal, .stg-modal {
+  position: relative; width: min(430px, 100%); max-height: 90vh; overflow-y: auto;
+  background: var(--bg-2); color: var(--text); border: 1px solid var(--line-2);
+  border-radius: var(--r-lg); padding: 24px; box-shadow: var(--shadow-lg);
+}
+.modal.wide { width: min(680px, 100%); }
+.modal.small, .stg-modal { width: min(360px, 100%); }
+.m-title, .stg-modal-title { margin: 0 0 8px; font-size: 20px; letter-spacing: -0.2px; }
+.m-sub, .stg-modal-sub { margin: 0 0 20px; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.m-foot { margin: 16px 0 0; text-align: center; font-size: 13px; }
+.m-row, .stg-modal-row { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.m-row.right, .modal.small .m-row, .stg-modal-row { justify-content: flex-end; margin-top: 16px; }
+.field { display: block; margin-bottom: 16px; }
+.flabel { display: block; margin-bottom: 8px; font-size: 12px; color: var(--muted); }
+.fhint { display: block; margin-top: 8px; font-size: 11px; color: var(--muted); }
+.field input, .field textarea, .field select {
+  width: 100%; padding: 11px 13px; box-sizing: border-box;
+  background: var(--bg); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--r); outline: none; font: inherit;
+}
+.field input:focus, .field textarea:focus, .field select:focus { border-color: var(--accent); }
+.form-error {
+  background: rgba(228, 96, 106, 0.12); border: 1px solid rgba(228, 96, 106, 0.42);
+  color: var(--danger); border-radius: var(--r); padding: 12px;
+  margin-bottom: 16px; font-size: 13px; line-height: 1.5;
+}
+.form-error[hidden] { display: none; }
+/* Updater + playlist picker + catch-up reuse the modal card values. */
+.upd-backdrop, .pl-picker-backdrop {
+  position: fixed; inset: 0; z-index: 200; display: grid; place-items: center;
+  background: rgba(6, 6, 10, 0.8); padding: 24px;
+}
+.upd-card, .pl-picker {
+  width: min(430px, 100%); max-height: 90vh; overflow-y: auto;
+  background: var(--bg-2); border: 1px solid var(--line-2);
+  border-radius: var(--r-lg); padding: 24px; box-shadow: var(--shadow-lg);
+}
+.upd-title { margin: 0 0 8px; font-size: 20px; letter-spacing: -0.2px; }
+.upd-body { margin: 0 0 20px; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.upd-error { color: var(--danger); font-size: 13px; }
+
+/* Anchored menu / popover (dom.js openAt + .popover + menu rows). */
+.popover, .card-menu, .source-menu {
+  z-index: 150; min-width: 210px; padding: 6px;
+  background: var(--bg-2); border: 1px solid var(--line);
+  border-radius: var(--r); box-shadow: var(--shadow-lg), inset 0 0 0 1px var(--line);
+  max-height: calc(100vh - 24px); overflow-y: auto; overflow-x: hidden;
+  overscroll-behavior: contain; touch-action: pan-y;
+}
+.menu { display: grid; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
+.menu-item, .card-menu-item {
+  display: flex; align-items: center; gap: 13px; width: 100%; text-align: left;
+  padding: 10px 12px; background: transparent; border: 0; border-radius: var(--r-sm);
+  color: inherit; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer;
+  transition: background-color var(--fast) var(--ease);
+}
+.menu-item:hover, .card-menu-item:hover,
+.menu-item:focus-visible, .card-menu-item:focus-visible { background: var(--ov-1); outline: none; }
+.mi-ico, .card-menu-ico {
+  display: grid; place-items: center; width: 32px; height: 32px; flex: none;
+  border-radius: var(--r-sm); background: var(--ov-1); color: var(--muted);
+}
+.menu-item:hover .mi-ico, .card-menu-item:hover .card-menu-ico { color: var(--text); background: var(--ov-2); }
+.mi-body { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.mi-label { font-weight: 600; font-size: 13.5px; }
+.mi-hint { color: var(--muted); font-size: 11.5px; font-weight: 500; }
+.menu-item.danger .mi-label, .card-menu-item.danger { color: var(--danger); }
+.menu-item.danger .mi-ico, .card-menu-item.danger .card-menu-ico { color: var(--danger); }
+
+.quiet-empty {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; gap: 8px; padding: 48px var(--gutter); box-sizing: border-box;
+}
+.quiet-empty .qe-icon { color: var(--muted); line-height: 0; margin-bottom: 8px; }
+.quiet-empty h2 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.2px; color: var(--text); }
+.quiet-empty p { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.6; max-width: 380px; }
+.quiet-empty .btn { margin-top: 16px; }
+.empty {
+  padding: 60px var(--gutter); text-align: center; color: var(--muted);
+  font-size: 13.5px; line-height: 1.6; max-width: 480px; margin: 0 auto;
+}
+.state { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 80px 32px; text-align: center; }
+.state-icon {
+  width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--raised); border: 1px solid var(--line-2); color: var(--accent-soft);
+}
+.state-icon svg { display: block; }
+.state h2 { margin: 4px 0 0; font-size: 20px; font-weight: 800; letter-spacing: -0.2px; }
+.state p { margin: 0; max-width: 440px; font-size: 13.5px; line-height: 1.6; color: var(--muted); }
+.state p[data-retry] { min-height: 1.6em; }
+.state-retry { margin-top: 8px; min-height: 44px; padding: 12px 28px; }
+.state-retry-ico { display: inline-flex; }
+.net-chip, .net {
+  font-size: 11px; font-weight: 700; padding: 4px 12px; border-radius: var(--pill);
+  margin-right: 8px; white-space: nowrap;
+  background: rgba(216, 161, 63, 0.14); color: var(--warn);
+  border: 1px solid rgba(216, 161, 63, 0.34);
+}
+.net-chip[hidden], .net[hidden] { display: none; }
+
+.loader {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 16px; min-height: 340px; padding: 60px;
+  color: var(--muted); font-size: 12.5px; letter-spacing: 0.3px;
+  animation: fadein 320ms var(--ease) both;
+}
+.loader::before {
+  content: ""; width: 28px; height: 28px; border-radius: 50%;
+  border: 2px solid var(--ov-2); border-top-color: var(--accent);
+  animation: spin 900ms linear infinite;
+}
+
+/* Breathe skeletons, shaped per route. */
+@keyframes sk-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+.skel, .sk, .sk-line, .sk-block, .sk-chip, .sk-thumb, .sk-poster {
+  background: var(--card); animation: sk-breathe 1.5s ease-in-out infinite;
+}
+.skel { border-radius: var(--r); }
+.sk-line { height: 12px; margin-top: 8px; border-radius: var(--r-sm); }
+.sk-line.short { width: 55%; }
+.sk-line.wide { width: 70%; height: 24px; }
+.sk-line.title { width: 180px; height: 16px; margin: 0 0 16px; }
+.sk-chip { width: 92px; height: 34px; border-radius: var(--pill); }
+.sk-block { min-height: 180px; border-radius: var(--r-lg); border: 1px solid var(--line); }
+.sk-thumb { width: 58px; height: 82px; flex: 0 0 auto; border-radius: var(--r-sm); }
+.sk-poster { width: 100%; aspect-ratio: 16 / 9; border-radius: var(--r); }
+.sk-card { padding: 14px; border-radius: var(--r); border: 1px solid var(--line); pointer-events: none; }
+.sk-row { display: flex; gap: 12px; align-items: center; padding: 14px; border-radius: var(--r); border: 1px solid var(--line); pointer-events: none; }
+.sk-row .sk-body { flex: 1; min-width: 0; }
+.sk-row .sk-line { margin-top: 0; }
+.sk-row .sk-line.short { margin-top: 8px; }
+.sk-hero { min-height: 150px; border-radius: var(--r-lg); border: 1px solid var(--line); padding: 20px; pointer-events: none; }
+.skel-list { display: grid; gap: 12px; }
+.skel-grid { display: grid; gap: 16px; }
+
+/* Art fade-in: cached art is instant (JS adds .loaded same frame). */
+img.img-fade { opacity: 0; transition: opacity 320ms var(--ease); }
+img.img-fade.loaded { opacity: 1; }
+.card img.img-fade, .hl-card img.img-fade {
+  transition: transform 260ms var(--ease), filter var(--fast) var(--ease), opacity 320ms var(--ease);
+}
+body.reduce-motion img.img-fade { transition: none; }
+.img-broken { background: var(--raised); }
+
+/* ---- 5. gamepad focus ring ---- */
+.gp-focus {
+  outline: 3px solid var(--accent) !important; outline-offset: 3px;
+  box-shadow: 0 0 0 6px var(--accent-dim), 0 10px 28px rgba(0, 0, 0, 0.35) !important;
+}
+.card.gp-focus, .event-row.gp-focus, .hero-card.gp-focus { border-radius: var(--r); }
+
+/* ---- 7/8. icons, cards, shelves, buttons ---- */
+.ico { display: inline-flex; flex: none; line-height: 0; color: currentColor; }
+.ico svg { display: block; }
+:root[data-theme="dark"] .card, :root[data-theme="dark"] .hero-card { transition: border-color var(--fast) var(--ease); }
+:root[data-theme="dark"] .card:hover, :root[data-theme="dark"] .hero-card:hover { transform: none; }
+:root[data-theme="dark"] .card .logo, :root[data-theme="dark"] .hl-thumb,
+:root[data-theme="dark"] .hero-crest, :root[data-theme="dark"] .mc-crest {
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38);
+}
+.card img, .hero-card img, .event-row img { transition: transform 260ms var(--ease), filter var(--fast) var(--ease); }
+.card:hover img, .card:focus-visible img,
+.hero-card:hover img, .event-row:hover img { transform: scale(1.06); filter: brightness(0.72); }
+:root[data-theme="light"] .hero-card:hover img,
+:root[data-theme="light"] .event-row:hover img,
+:root[data-theme="light"] .card:hover img { transform: scale(1.045); filter: brightness(1.06); }
+:root[data-theme="light"] .card:hover { transform: translateY(-4px); filter: drop-shadow(0 10px 18px rgba(0,0,0,0.28)); }
+.card:active img, .hero-card:active img, .event-row:active img { transform: scale(1.01); }
+:root[data-theme="light"] .card:hover, :root[data-theme="light"] .hero-card:hover {
+  transform: translateY(-3px); border-color: var(--line-2);
+  box-shadow: 0 8px 24px rgba(18, 18, 28, 0.12);
+}
+.card .name, .hl-card .name { font-size: 14.5px; letter-spacing: -0.1px; }
+.row-items, .shelf {
+  display: flex; gap: 12px; overflow-x: auto; padding-bottom: 16px;
+  overscroll-behavior-x: contain; overscroll-behavior-y: auto;
+  touch-action: pan-x pan-y;
+}
+.section { padding: 24px var(--gutter) 4px; }
+.section h2, .sec-head h2 { font-size: 24px; font-weight: 800; letter-spacing: -0.3px; margin: 0 0 16px; }
+.sec-head { display: flex; align-items: center; gap: 16px; margin-bottom: 2px; }
+.sec-link {
+  padding: 4px 10px; border-radius: var(--pill); border: 0; background: transparent;
+  color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+  transition: background var(--fast) var(--ease), color var(--fast) var(--ease);
+}
+.sec-link:hover { background: var(--ov-1); color: var(--text); }
+.btn.small { padding: 6px 12px; font-size: 12.5px; border-radius: var(--r-sm); }
+.btn.wide { width: 100%; }
+.btn.danger { color: var(--danger); }
+.btn.danger:hover { background: rgba(255, 128, 135, 0.16); }
+.btn:disabled { opacity: 0.5; cursor: default; }
+:root[data-theme="light"] .btn:hover { transform: translateY(-1px); }
+:root[data-theme="light"] .btn:active { transform: scale(0.97); }
+body.reduce-motion .btn:hover, body.reduce-motion .card:hover { transform: none; }
+
+/* Virtual list spacers (virtual-list.js). */
+.vl-on.vl-on > * { content-visibility: visible; }
+.vl-spacer { flex: none; width: 100%; pointer-events: none; }
+.iptv-ep-list .iptv-ep-row { content-visibility: auto; contain-intrinsic-size: auto 44px; }
+
+/* Round 3: home sections, featured carousel (AniFam hero values),
+   channels category boxes (Drive app layouts, AniFam glass). */
+.home-section-head{display:flex;align-items:baseline;gap:10px;margin:26px 0 12px}
+.home-section-head h2{margin:0;font-size:20px;letter-spacing:-.3px}
+.home-section-empty{margin:0 0 8px}
+.featured{position:relative;display:flex;align-items:flex-end;height:clamp(300px,46vh,420px);margin:16px 0 8px;border-radius:var(--r-lg,12px);border:1px solid var(--line);overflow:hidden;background:var(--card)}
+.featured-bg{position:absolute;inset:0;background-size:contain;background-repeat:no-repeat;background-position:right 8% center;opacity:0;transition:opacity var(--slow) var(--ease)}
+.featured-bg.on{opacity:1}
+.featured-bg::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(12,10,14,.94) 0%,rgba(12,10,14,.72) 48%,rgba(12,10,14,.18) 100%),linear-gradient(0deg,rgba(12,10,14,.55) 2%,transparent 55%)}
+.featured-info{position:relative;z-index:1;padding:0 40px 32px;max-width:720px;color:#fff}
+.featured-in{animation:heroin var(--slow) var(--ease)}
+@keyframes heroin{from{opacity:0;transform:translateY(7px)}}
+.featured-info h1{font-size:38px;margin:0 0 12px;line-height:1.1;letter-spacing:-.8px}
+.featured-meta{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.featured .pill{padding:4px 12px;border-radius:999px;font-size:12px;font-weight:600;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.25);color:#fff}
+.featured .pill.accent{background:var(--accent-dim);border-color:var(--accent-edge)}
+.featured-info p{color:rgba(255,255,255,.82);margin:0 0 16px}
+.featured .btns{display:flex;gap:10px}
+.featured .btn{padding:10px 20px;border-radius:18px;border:1px solid transparent;background:rgba(255,255,255,.14);color:#fff;cursor:pointer;font-weight:600}
+.featured .btn.primary{background:#fff;color:#16141a}
+.hero-ctrl{position:absolute;right:40px;bottom:40px;z-index:2;display:flex;align-items:center;gap:8px}
+.hero-nav{width:34px;height:34px;border-radius:50%;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;color:#fff;background:rgba(12,10,14,.62);border:1px solid var(--line-2)}
+.hero-dots{display:flex;align-items:center;gap:6px;margin-left:4px}
+.hero-dot{width:7px;height:7px;padding:0;cursor:pointer;border:0;border-radius:999px;background:rgba(255,255,255,.45);transition:background var(--fast) var(--ease),width var(--slow) var(--ease)}
+.hero-dot.on{width:20px;background:#fff}
+.cat-box-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.cat-box-grid.src-playz{grid-template-columns:repeat(3,minmax(0,1fr))}
+.cat-box{display:flex;align-items:center;gap:14px;text-align:left;padding:16px;border-radius:var(--r-lg,12px);border:1px solid var(--line);background:var(--card);color:var(--text);cursor:pointer;transition:transform var(--fast) var(--ease),border-color var(--fast) var(--ease)}
+.cat-box:hover{transform:translateY(-2px);border-color:var(--accent-edge)}
+.cat-box-logo{width:56px;height:56px;border-radius:50%;object-fit:contain;flex:none;background:var(--ov-1)}
+.cat-box-letter{display:inline-flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;background:var(--accent);color:#fff}
+.cat-box-main{display:flex;flex-direction:column;gap:3px;min-width:0}
+.cat-box-name{font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cat-box-sub{color:var(--muted);font-size:13px}
+.src-playz .cat-box{flex-direction:column;text-align:center;justify-content:center;padding:20px 12px}
+.src-playz .cat-box-main{align-items:center}
+.src-meda .cat-box{min-height:118px;align-items:flex-start;background:var(--card);color:var(--text)}
+.src-meda .cat-box-sub{color:var(--muted)}
+.src-meda .cat-box-logo{background:var(--ov-1)}
+@media(max-width:900px){.cat-box-grid{grid-template-columns:1fr}.cat-box-grid.src-playz{grid-template-columns:repeat(2,minmax(0,1fr))}.featured-info{padding:0 20px 24px}.hero-ctrl{right:20px;bottom:24px}}
+
+
+/* Dark hero/featured: fixed surfaces, no tint wash. */
+:root[data-theme="dark"] .hero-card{
+  background:var(--card);
+  border-color:var(--line-2);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08),var(--shadow);
+  color:var(--text);
+}
+:root[data-theme="dark"] .hero-league{color:var(--muted)}
+
+/* ---- Round 7: home layout (user 2026-12-22 23:15).
+   Featured smaller: AniFam hero is clamp(300px,46vh,420px) with
+   38px title / 32px bottom pad / ctrl 40px; VertexTV featured
+   keeps that structure at ~72% height so Live/Upcoming/Ended
+   sit right under it. Greeting row carries home search.
+   Titlebar search = AniFam #searchform exact (34px icon button,
+   300px/42px/r21 pill, width 240ms, input fade 160ms+60ms);
+   light open fill aligned to AniFam rgba(0,0,0,.09), no border. */
+.home-greet{display:flex;align-items:center;gap:16px}
+.home-greet-text{min-width:0}
+.home-greet .page-search{margin-left:auto}
+.featured{height:clamp(220px,32vh,300px);margin:12px 0 0}
+.featured-info{padding:0 32px 24px}
+.featured-info h1{font-size:30px;margin:0 0 8px}
+.featured-meta{margin-bottom:8px}
+.featured-info p{margin:0 0 12px}
+.featured .btn{padding:8px 18px}
+.hero-ctrl{right:32px;bottom:24px}
+.featured + .home-section-head{margin-top:-8px} /* 24px list gap - 8 = 16px under featured */
+:root[data-theme="light"] #searchform.open{background:rgba(0,0,0,.09);border-color:transparent}
+:root[data-theme="light"] #searchform.open:focus-within{background:rgba(0,0,0,.14);border-color:transparent}
+@media(max-width:900px){.featured-info{padding:0 20px 20px}.hero-ctrl{right:20px;bottom:20px}.home-greet{flex-wrap:wrap}}
+/* ---- Round 8 (user 2026-12-22 23:21, round7 dark screenshot):
+   1. Featured dark read as a black blank card. Two causes: the
+      round5 fill filter brightness(.45) sat under a .96/.88/.68
+      black overlay; and .featured-in animated from opacity 0,
+      so a capture/re-render mid-animation showed no title/meta/
+      Watch at all. Content animation is transform-only so text
+      is never invisible.
+   2. One search only: titlebar AniFam expanding search (greeting
+      duplicate field removed in app.js).
+   3. Collapse row = AniFam .side-settings (42px, gap 11, padding
+      0 11, 15px/600, chevron icon, hover white .05 / black .05). */
+@keyframes heroin{from{transform:translateY(7px)}}
+:root[data-theme="dark"] .featured-bg{filter:saturate(.8) brightness(.85)}
+:root[data-theme="dark"] .featured-bg::after{
+  background:linear-gradient(90deg,rgba(12,10,14,.90) 0%,rgba(12,10,14,.58) 48%,rgba(12,10,14,.22) 100%),
+    linear-gradient(0deg,rgba(12,10,14,.45) 2%,transparent 55%);
+}
+.featured-info{z-index:2}
+#btnCollapse{font-weight:600}
+#btnCollapse .nav-ico svg{width:18px;height:18px;transition:transform var(--fast) var(--ease)}
+body.sidebar-collapsed #btnCollapse .nav-ico svg{transform:rotate(180deg)}
+.side-foot [data-tab="settings"]{font-weight:600}
+
+/* Round 9 — Channels Drive-video parity */
+.chan-head{margin:2px 0 14px}
+.chan-head-row{display:flex;align-items:center;gap:10px}
+.chan-back{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--text);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:none}
+.chan-back:hover{border-color:var(--accent-edge)}
+.chan-head-title{font-size:22px;font-weight:700;margin:0}
+.chan-head-sub{color:var(--muted);font-size:13px}
+.chan-choose{margin-top:12px;flex-wrap:wrap}
+.chan-choose-label{color:var(--muted);font-size:13px;font-weight:650;align-self:center;margin-right:2px}
+.chan-tile-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.chan-tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:10px;padding:20px 10px 14px;border-radius:var(--r-lg,12px);border:1px solid var(--line);background:var(--card);color:var(--text);cursor:pointer;text-align:center}
+.chan-tile:hover{border-color:var(--accent-edge)}
+.chan-tile.is-offline{opacity:.55}
+.tile-logo{width:76px;height:76px;border-radius:50%;object-fit:contain;background:#fff;padding:6px;box-sizing:border-box}
+.tile-ph{display:inline-flex;align-items:center;justify-content:center}
+.tile-ph svg{width:38px;height:38px}
+.tile-ph-playz{background:#111;color:#fff}
+.tile-ph-crexify{background:var(--ov-1);color:var(--accent)}
+.tile-ph-maxliv{background:#101a33;color:#7fb0ff}
+.tile-ph-meda{background:var(--ov-1);color:var(--muted);font-size:26px;font-weight:800}
+.tile-name{font-weight:600;font-size:14px;max-width:calc(100% - 54px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile-fav{position:absolute;top:8px;left:10px;color:var(--accent)}
+.tile-badge{position:absolute;bottom:8px;right:10px}
+.tile-kebab{position:absolute;top:6px;right:6px}
+.poster-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.poster-tile{position:relative;display:flex;flex-direction:column;gap:8px;padding:0;border:0;background:none;color:var(--text);cursor:pointer;text-align:left}
+.poster-img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:var(--r-lg,12px);border:1px solid var(--line);background:var(--card)}
+.poster-tile .tile-ph{width:100%;aspect-ratio:2/3;height:auto;border-radius:var(--r-lg,12px)}
+.poster-tile .tile-name{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.broadcaster-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.broadcaster-box{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:18px;border-radius:var(--r-lg,12px);border:1px solid var(--line);background:linear-gradient(135deg,#3a1d4d,#241233);color:#fff;cursor:pointer;text-align:left;min-height:118px}
+:root[data-theme="light"] .broadcaster-box{background:linear-gradient(135deg,#5b3a75,#3c2456)}
+.broadcaster-box:hover{border-color:var(--accent-edge)}
+.broadcaster-logo{width:52px;height:52px;border-radius:50%;object-fit:contain;background:#fff;padding:5px;box-sizing:border-box}
+.broadcaster-name{font-weight:700;font-size:17px}
+.broadcaster-count{color:rgba(255,255,255,.75);font-size:13px}
+.meda-genre-box{position:relative;overflow:hidden;color:var(--text);min-height:118px;align-items:flex-start}
+.meda-genre-main{display:flex;flex-direction:column;gap:4px;z-index:1}
+.meda-genre-live{color:var(--muted);font-size:13px}
+.cat-box-icon{display:inline-flex;align-items:center;justify-content:center;flex:none;color:var(--accent);background:var(--ov-1)}
+.cat-box-icon svg{width:30px;height:30px}
+.broadcaster-logo.cat-box-icon{color:#3a1d4d}
+.broadcaster-logo.cat-box-icon svg{width:28px;height:28px}
+.meda-popular{grid-column:1/-1;margin-top:10px}
+.meda-popular-title{font-size:18px;margin:0 0 10px}
+.meda-popular-row{display:flex;align-items:center;gap:14px;width:100%;padding:10px 12px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--text);cursor:pointer;text-align:left}
+.meda-popular-rank{font-size:20px;font-weight:800;color:var(--muted);width:28px;text-align:center;flex:none}
+.meda-popular-logo{width:44px;height:44px;border-radius:50%;object-fit:contain;background:#fff;padding:4px;box-sizing:border-box;flex:none}
+.meda-popular-main{display:flex;flex-direction:column;min-width:0}
+.meda-popular-name{font-weight:650}
+.meda-popular-prog{color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:900px){.chan-tile-grid,.poster-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.broadcaster-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* ---- Round 10: layout-matched loading skeletons (user PC
+   screenshot 2026-12-23, MEDA+ Channels single column of huge
+   blank boxes). Root cause: the loading host was itself a .grid
+   and one .sk-wrap was nested inside it, so the skeleton grid
+   became a single narrow column (AniFam dom.js round 46 hit the
+   same bug). Hosts are plain blocks now; the skeleton carries the
+   final grid class per route/source, so loading and loaded share
+   columns and box geometry — no layout shift. Breathing values
+   are AniFam's: sk-breathe 1.5s ease-in-out, opacity 1 -> .5,
+   background var(--card) (dark + light tokens). */
+.sk-wrap{width:100%}
+.sk-box{pointer-events:none}
+.sk-circle{background:var(--card);animation:sk-breathe 1.5s ease-in-out infinite}
+.sk-w35{width:35%}.sk-w40{width:40%}.sk-w55{width:55%}
+.sk-w70{width:70%}.sk-w85{width:85%}
+.sk-w40px{width:40px}.sk-w64{width:64px}.sk-w72{width:72px}
+.sk-w90{width:90px}.sk-w120{width:120px}.sk-w180{width:180px}
+.sk-featured{cursor:default}
+.sk-featured-info{display:flex;flex-direction:column;gap:4px;width:100%}
+.sk-featured-info .sk-line{margin-top:8px}
+.sk-event-list{margin-top:0}
+.sk-group{pointer-events:none}
+.sk-event-row{cursor:default}
+.sk-time{width:102px;height:44px;border-radius:var(--r-sm)}
+.cat-box.sk-box{cursor:default}
+.cat-box.sk-box .sk-line{margin-top:0}
+.src-playz .cat-box.sk-box .cat-box-main{align-items:center}
+.src-meda .cat-box.sk-box{background:var(--card);color:var(--text)}
+.meda-genre-main .sk-line{margin-top:0}
+.meda-genre-main .sk-line + .sk-line{margin-top:8px}
+.chan-tile.sk-box,.poster-tile.sk-box{cursor:default}
+.chan-tile.sk-box .sk-line{margin-top:0}
+.broadcaster-box.sk-box{background:var(--card);color:var(--text);cursor:default}
+.broadcaster-box.sk-box .sk-line{margin-top:0}
+.hl-card.sk-box{cursor:default}
+.score-row.sk-box{cursor:default}
+.score-row.sk-box .sk-line{margin-top:0}
+.iptv-cat.sk-box{cursor:default}
+.iptv-cat.sk-box .sk-line{margin-top:0}
+.wp-rec.sk-box{cursor:default}
+.wp-rec.sk-box .sk-line{margin-top:8px}
+.wp-rec.sk-box .sk-line:first-child{margin-top:2px}
+.eprow.sk-box{cursor:default}
+.eprow.sk-box .sk-line{margin-top:0}
+.eprow.sk-box .sk-line + .sk-line{margin-top:8px}
+body.reduce-motion .sk-circle{animation:none !important}
+@media (prefers-reduced-motion: reduce){.sk-circle{animation:none !important}}
+/* Skeleton surfaces stay neutral in both themes. */
+:root[data-theme="dark"] .cat-box.sk-box,
+:root[data-theme="light"] .cat-box.sk-box,
+:root[data-theme="dark"] .src-meda .cat-box.sk-box,
+:root[data-theme="light"] .src-meda .cat-box.sk-box{background:var(--card);color:var(--text)}
+.sk-box .sk-line,.sk-group .sk-line,.sk-featured .sk-line{background:var(--ov-2)}
+.sk-box .sk-circle{background:var(--ov-2)}
+.sk-wrap .home-section-head{margin-top:16px}
+.sk-time{background:var(--ov-2)}
+
+/* Round 11 optimization: offscreen boxes/tiles skip layout+paint.
+   Design unchanged; intrinsic sizes match the real boxes. */
+.cat-box{content-visibility:auto;contain-intrinsic-size:auto 90px}
+.src-meda .cat-box{contain-intrinsic-size:auto 118px}
+.chan-tile,.poster-grid>*,.broadcaster-box{content-visibility:auto;contain-intrinsic-size:auto 150px}
+.wp-rec{content-visibility:auto;contain-intrinsic-size:auto 94px}
+
+/* Round 12 (user PC 2026-12-23 01:06, design C picked 01:17):
+   featured a bit bigger again (288px at 900px height read
+   small); text placement = AniFam hero bottom-left (variant C
+   of the A/B/C options). AniFam hero clamp(300px,46vh,420px)
+   is the ceiling reference; 39vh = ~351px at 900px height.
+   Watch button and dots/arrows share the bottom line.
+   Hover preview popup removed (JS + CSS). */
+.featured{height:clamp(260px,39vh,360px);align-items:flex-end}
+.featured-info{padding:0 0 36px 36px}
+.featured-info h1{font-size:32px}
+.hero-ctrl{right:36px;bottom:36px}
+@media(max-width:900px){.featured-info{padding:0 20px 24px}.hero-ctrl{right:20px;bottom:24px}}
+
+/* Round 12 hover (user PC 2026-12-23 01:19): mouse over a match
+   row lightened it (halka white) in both themes — remove the
+   hover background entirely. Scope checked: channel tiles,
+   category boxes and broadcaster boxes never had a hover
+   background (border/transform only, kept); IPTV/highlight
+   .card and IPTV/custom channel rows shared the same
+   background lightening, removed there too. Cursor, border,
+   transform and the global :focus-visible outline stay. */
+.event-row:hover{background:transparent}
+.event-row.is-offline:hover{background:var(--card2)}
+.event-row:hover img{transform:none;filter:none}
+.card:hover,.iptv-row:hover,.iptv-cat:hover,.iptv-ep-row:hover,.custom-ch-row:hover{background:var(--card)}
+.card.is-offline:hover,.custom-ch-row.is-offline:hover{background:var(--card2)}
+
+/* Round 13 featured middle (user 2026-12-23 01:45): Watch Now
+   stays bottom-left exactly where design C put it (36px), the
+   chips/title/meta block moves to the vertical middle of the
+   card. Info spans the full card height and centres its text;
+   the button row is taken out of flow and pinned bottom-left,
+   so upcoming countdown text centres the same way and its
+   pill stays on the bottom line with the arrows/dots. */
+.featured-info{height:100%;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;padding:0 0 0 36px}
+.featured-info p{margin-bottom:0} /* button out of flow: no trailing margin skewing the centre */
+.featured .btns{position:absolute;left:36px;bottom:36px}
+@media(max-width:900px){.featured-info{padding:0 0 0 20px}.featured .btns{left:20px;bottom:24px}}
+
+/* Round 13 scores detail: clicking a score row expands a
+   Sofascore match-detail panel under it (scorers, events
+   timeline, stats bars). AniFam shell cards/tokens only, so
+   dark and light both read off the theme. No hover lightening
+   (round 12 rule); the chevron is the affordance. Row click
+   opens the dedicated match page below (2026-12-23). */
+.score-item{margin-bottom:10px;min-width:0}
+.score-item .score-row{margin-bottom:0;cursor:pointer}
+.score-detail-toggle{flex:none;width:36px;height:36px;border:none;border-radius:999px;background:transparent;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.score-detail-toggle:hover{color:var(--text)}
+.score-detail-toggle svg{transition:transform var(--fast) var(--ease)}
+.score-detail{margin-top:8px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px 18px;box-shadow:var(--card-shadow);min-width:0}
+.score-detail-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:12px;font-weight:700;color:var(--text)}
+.score-detail-src{font-size:12px;font-weight:600;color:var(--muted)}
+.score-detail-note{margin:0;color:var(--muted);font-size:14px}
+.score-detail-retry{margin-top:10px;min-height:36px;padding:7px 18px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--text);font-size:13px;font-weight:700;cursor:pointer}
+.score-scorers{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid var(--line)}
+.score-scorers b{display:block;margin-bottom:4px;color:var(--text);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.score-scorers span{display:block;color:var(--muted);font-size:13px;line-height:1.55}
+.score-scorers .away{text-align:right}
+.score-events{display:flex;flex-direction:column;gap:2px}
+.score-event{display:grid;grid-template-columns:52px minmax(0,1fr);gap:12px;align-items:center;padding:7px 0}
+.score-event + .score-event{border-top:1px solid var(--line)}
+.score-event-min{justify-self:start;min-width:44px;padding:3px 8px;border-radius:999px;background:var(--ov-1);color:var(--muted);font-size:12px;font-weight:800;text-align:center;font-variant-numeric:tabular-nums}
+.score-event-body{display:flex;align-items:center;gap:10px;min-width:0;flex-wrap:wrap}
+.score-event.away .score-event-body{flex-direction:row-reverse;text-align:right}
+.score-event-type{flex:none;padding:3px 9px;border-radius:999px;background:var(--accent-dim);border:1px solid var(--accent-edge);color:var(--text);font-size:11px;font-weight:800;letter-spacing:.3px;text-transform:uppercase}
+.score-event-type.yellow,.score-event-type.yellow-card{background:rgba(255,214,10,.14);border-color:rgba(255,214,10,.4)}
+.score-event-type.red,.score-event-type.red-card,.score-event-type.second-yellow{background:rgba(255,45,85,.14);border-color:rgba(255,45,85,.4)}
+.score-event-main{color:var(--text);font-weight:600;min-width:0}
+.score-event-sub{color:var(--muted);font-size:13px}
+.score-event-score{flex:none;color:var(--muted);font-size:13px;font-weight:800;font-variant-numeric:tabular-nums}
+.score-lineups{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+.score-lineups-head{display:flex;align-items:center;gap:10px;margin-bottom:10px;font-weight:700;color:var(--text)}
+.lineup-predicted{padding:2px 9px;border-radius:999px;background:var(--ov-1);color:var(--muted);font-size:11px;font-weight:800;letter-spacing:.3px;text-transform:uppercase}
+.score-lineups-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 28px}
+.lineup-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding-bottom:6px;margin-bottom:4px;border-bottom:1px solid var(--line)}
+.lineup-head b{color:var(--text);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lineup-formation{flex:none;color:var(--muted);font-size:12px;font-weight:800;font-variant-numeric:tabular-nums}
+.lineup-row{display:grid;grid-template-columns:30px minmax(0,1fr) auto;align-items:center;gap:8px;padding:4px 0}
+.lineup-num{color:var(--muted);font-size:12px;font-weight:800;text-align:center;font-variant-numeric:tabular-nums}
+.lineup-name{color:var(--text);font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lineup-pos{color:var(--muted);font-size:11px;font-weight:700}
+.lineup-subs-label{margin:8px 0 2px;color:var(--muted);font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase}
+.rating-chip{flex:none;min-width:38px;padding:3px 8px;border-radius:8px;text-align:center;font-size:12px;font-weight:800;font-variant-numeric:tabular-nums}
+.rating-chip.good{background:#1a9e4b;color:#fff}
+.rating-chip.mid{background:#f2c94c;color:#3a2e00}
+.rating-chip.low{background:#d92d20;color:#fff}
+.rating-chip.none{background:var(--ov-1);color:var(--muted)}
+.lineup-note{margin-top:10px}
+@media(max-width:700px){.score-lineups-grid{grid-template-columns:1fr}}
+.score-stats{display:flex;flex-direction:column;gap:12px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+.score-stat{display:grid;grid-template-columns:52px minmax(0,1fr) 52px;gap:12px;align-items:center}
+.score-stat-val{color:var(--text);font-weight:800;font-variant-numeric:tabular-nums}
+.score-stat-val.away{text-align:right}
+.score-stat-mid{display:flex;flex-direction:column;gap:5px;min-width:0}
+.score-stat-name{text-align:center;color:var(--muted);font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.score-stat-bar{display:flex;height:6px;border-radius:999px;overflow:hidden;background:var(--ov-2)}
+.score-stat-bar .home{background:var(--accent)}
+.score-stat-bar .away{background:var(--muted);opacity:.55}
+@media(max-width:700px){.score-detail{padding:14px}.score-scorers{grid-template-columns:1fr}.score-scorers .away{text-align:left}.score-event{grid-template-columns:46px minmax(0,1fr);gap:8px}.score-stat{grid-template-columns:40px minmax(0,1fr) 40px;gap:8px}}
+
+/* Dedicated match page: only the clicked match, Back to list.
+   Back bar (Shihab 2026-12-23): sticky top bar, circular
+   chevron + page title, replaces the big Back pill. */
+.score-backbar{position:sticky;top:0;z-index:6;display:flex;align-items:center;gap:12px;margin:0 0 12px;padding:8px 2px 10px;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.score-back-btn{flex:none;width:42px;height:42px;border:1px solid var(--line);border-radius:50%;background:var(--card);color:var(--text);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:var(--card-shadow);touch-action:manipulation}
+.score-back-btn:active{opacity:.72}
+.score-back-btn:focus-visible,.score-match-bell:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.score-backbar-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.score-backbar-text b{color:var(--text);font-size:16.5px;font-weight:800;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.score-backbar-text span{color:var(--muted);font-size:12.5px;font-weight:650;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.score-backbar-text span:empty{display:none}
+.score-backbar-slot{flex:none;width:42px;height:42px;display:inline-flex;align-items:center;justify-content:center}
+.score-match-bell{flex:none;width:42px;height:42px;border:1px solid var(--line);border-radius:50%;background:var(--card);color:var(--muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:var(--card-shadow);touch-action:manipulation}
+.score-match-bell svg{width:20px;height:20px}
+.score-match-bell.on{color:var(--accent);border-color:var(--accent)}
+.score-match-bell.on svg path:first-child{fill:currentColor}
+.score-row .score-match-bell{width:40px;height:40px;border:none;background:transparent;box-shadow:none}
+.score-search-filters{display:flex;gap:8px;margin:2px 0 12px}
+.score-search-filter{flex:none;min-height:38px;padding:8px 18px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--text);font:inherit;font-size:13.5px;font-weight:750;cursor:pointer;touch-action:manipulation}
+.score-search-filter.on{background:var(--text);color:var(--bg);border-color:var(--text)}
+.score-search-filter:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.score-match-card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px 22px;box-shadow:var(--card-shadow);margin-bottom:12px;text-align:center}
+.score-match-league{display:flex;align-items:center;justify-content:center;gap:10px;color:var(--muted);font-size:13px;font-weight:700;margin-bottom:18px;min-width:0}
+.score-match-teams{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:16px}
+.score-match-team{display:flex;flex-direction:column;align-items:center;gap:10px;min-width:0}
+.score-match-team .score-crest{width:64px;height:64px;font-size:15px}
+.score-match-team b{color:var(--text);font-size:17px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.score-match-centre{display:flex;flex-direction:column;align-items:center;gap:8px}
+.score-match-score{color:var(--text);font-size:40px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap}
+.score-match-meta{margin:16px 0 0;color:var(--muted);font-size:13px;font-weight:600}
+.score-match-watch{margin-top:16px}
+.score-match-body{margin-top:0}
+@media(max-width:700px){.score-match-card{padding:16px 14px}.score-match-score{font-size:30px}.score-match-team .score-crest{width:52px;height:52px}.score-match-team b{font-size:14px}}
+
+/* Pitch formation view (match page only, Sofascore-style):
+   away top half, home bottom half, photo circles by formation
+   line. Subtle AniFam-tinted pitch, not garish green. */
+.score-pitch{position:relative;max-width:760px;height:780px;margin:4px auto 16px;border:1px solid var(--line);border-radius:18px;overflow:hidden;background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 7%,var(--card)),color-mix(in srgb,#1a9e4b 10%,var(--card)) 50%,color-mix(in srgb,#1a9e4b 14%,var(--card)))}
+.pitch-line.halfway{position:absolute;left:0;right:0;top:50%;border-top:1px solid color-mix(in srgb,var(--text) 22%,transparent)}
+.pitch-circle{position:absolute;left:50%;top:50%;width:150px;height:150px;transform:translate(-50%,-50%);border:1px solid color-mix(in srgb,var(--text) 22%,transparent);border-radius:50%}
+.pitch-box{position:absolute;left:50%;width:46%;height:11%;transform:translateX(-50%);border:1px solid color-mix(in srgb,var(--text) 18%,transparent)}
+.pitch-box.top{top:0;border-top:none}
+.pitch-box.bottom{bottom:0;border-bottom:none}
+.pitch-team{position:absolute;left:60px;max-width:calc(100% - 120px);z-index:2;display:flex;gap:8px;align-items:baseline;color:var(--text);font-size:13px}
+.pitch-team span{color:var(--muted);font-size:12px;font-weight:800;font-variant-numeric:tabular-nums}
+.pitch-team.away{top:10px}
+.pitch-team.home{bottom:10px}
+.pitch-player{position:absolute;z-index:1;width:104px;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center}
+.pitch-photo-wrap{position:relative;display:inline-flex}
+.player-photo{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;border-radius:50%;overflow:hidden;background:var(--ov-2);border:2px solid color-mix(in srgb,var(--text) 35%,transparent);color:var(--text);font-weight:800}
+.player-photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#fff;opacity:0;transition:opacity .15s ease}
+.player-photo img.loaded{opacity:1}
+.player-photo.pitch{width:40px;height:40px;font-size:13px}
+.player-photo.sub,.player-photo.coach{width:36px;height:36px;font-size:12px;border-width:1px}
+.pitch-rating{position:absolute;right:-16px;bottom:-5px;z-index:2}
+.pitch-rating .rating-chip{min-width:0;padding:1px 5px;border-radius:6px;font-size:10px}
+.pitch-name{max-width:102px;color:var(--text);font-size:10.5px;font-weight:700;line-height:1.25;text-shadow:0 1px 6px var(--card);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.score-subs-grid{margin-top:2px}
+.lineup-coach{display:flex;align-items:center;gap:10px;padding:6px 0 10px}
+.lineup-coach-text{display:flex;flex-direction:column;min-width:0}
+.lineup-coach-text b{color:var(--text);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lineup-coach-text span{color:var(--accent);font-size:12px;font-weight:700}
+.lineup-sub-row{display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;gap:10px;padding:5px 0;border-top:1px solid var(--line)}
+.lineup-sub-name{color:var(--text);font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:700px){.score-pitch{height:680px}.pitch-player{width:76px}.pitch-name{max-width:76px;font-size:9.5px}.player-photo.pitch{width:34px;height:34px;font-size:11px}.pitch-rating{right:-13px}}
+
+/* Pitch label correction (2026-12-23): labels back to 30px;
+   below-pitch Coach/Substitutions team blocks inset with free
+   space left+right, centred column matching pitch width. */
+.pitch-team{left:30px;max-width:calc(100% - 60px)}
+/* GK label overlap (2026-12-25, user screenshots): team name
+   + formation on one line ran into the centre GK photo/name
+   at both ends of the pitch. Stack them in the corner and cap
+   the width short of the GK column, so the formation line
+   can never reach the goalkeeper's name. */
+.pitch-team{flex-direction:column;align-items:flex-start;gap:1px;max-width:calc(50% - 64px)}
+.pitch-team b{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.score-subs-grid{max-width:760px;margin-left:auto;margin-right:auto;padding-left:28px;padding-right:28px;box-sizing:border-box}
+
+/* Sofascore sub-pages: search, team, player, tables, H2H. */
+.score-toolbar{display:flex;gap:10px;align-items:center;margin-bottom:12px}
+.score-search{flex:1;display:flex;align-items:center;gap:8px;min-height:42px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--muted)}
+.score-search input{flex:1;min-width:0;border:none;outline:none;background:transparent;color:var(--text);font:inherit;font-size:14px}
+.score-search-clear{flex:none;width:30px;height:30px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted);display:grid;place-items:center;cursor:pointer}
+.score-search-clear:hover{background:var(--accent-dim);color:var(--text)}
+.score-tables-btn{min-height:42px;padding:0 20px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--text);font-size:14px;font-weight:700;cursor:pointer}
+.score-sub-card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px 20px;box-shadow:var(--card-shadow);margin-bottom:12px}
+.score-sub-card h3{margin:0 0 12px;color:var(--text);font-size:17px}
+.score-sub-hero{text-align:center}
+.score-sub-hero .score-crest{width:72px;height:72px;font-size:17px;margin:0 auto 10px}
+.score-sub-hero h3{margin-bottom:6px}
+.player-photo.hero{width:84px;height:84px;font-size:24px;margin-bottom:10px}
+.score-sub-teamlink{border:none;background:transparent;color:var(--accent);font:inherit;font-weight:700;cursor:pointer;padding:2px 6px}
+.score-sub-row{display:flex;align-items:center;gap:12px;width:100%;padding:9px 6px;border:none;border-top:1px solid var(--line);background:transparent;color:var(--text);text-align:left;cursor:pointer;font:inherit}
+.score-sub-row:first-of-type{border-top:none}
+.score-sub-row-text{display:flex;flex-direction:column;min-width:0}
+.score-sub-row-text b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.score-sub-row-text span{color:var(--muted);font-size:13px}
+.score-squad-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 28px}
+.score-sub-match{display:flex;flex-direction:column;gap:3px;width:100%;padding:10px 6px;border:none;border-top:1px solid var(--line);background:transparent;color:var(--text);text-align:left;cursor:pointer;font:inherit}
+.score-sub-match:first-of-type{border-top:none}
+.score-sub-match-teams{display:flex;align-items:center;gap:12px;min-width:0}
+.score-sub-match-teams b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.score-sub-match-teams b:last-child{text-align:right}
+.score-sub-match-score{flex:none;font-weight:800;font-variant-numeric:tabular-nums}
+.score-sub-match-meta{color:var(--muted);font-size:12px;font-weight:600}
+.score-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px;margin-top:14px}
+.score-facts>span{display:flex;flex-direction:column;gap:2px;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--ov-1)}
+.score-facts b{color:var(--text);font-size:16px;font-variant-numeric:tabular-nums}
+.score-facts span span{color:var(--muted);font-size:12px;font-weight:700}
+.score-table-chips{flex-wrap:wrap;margin:12px 0}
+.score-table-wrap{overflow-x:auto}
+.score-table{width:100%;border-collapse:collapse;color:var(--text);font-size:14px;font-variant-numeric:tabular-nums}
+.score-table th{color:var(--muted);font-size:12px;text-align:center;padding:8px 6px;border-bottom:1px solid var(--line)}
+.score-table td{text-align:center;padding:9px 6px;border-bottom:1px solid var(--line)}
+.score-table th.team,.score-table td.team{text-align:left}
+.score-table td.team{display:flex;align-items:center;gap:10px;min-width:180px}
+.score-table tbody tr{cursor:pointer}
+.score-h2h{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+.score-h2h-summary{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:10px}
+.score-h2h-summary>span{display:flex;flex-direction:column;align-items:center;gap:2px;padding:12px 8px;border:1px solid var(--line);border-radius:12px;background:var(--ov-1);text-align:center}
+.score-h2h-summary b{color:var(--text);font-size:22px}
+.score-h2h-summary span span{color:var(--muted);font-size:12px;font-weight:700}
+@media(max-width:700px){.score-squad-grid{grid-template-columns:1fr}.score-subs-grid{padding-left:8px;padding-right:8px}}
+
+/* Player event badges (goal/assist/card) on the photo, pitch +
+   subs list; sub in/out minute line under pitch name and in
+   the subs row meta. Scores search bar is a persistent header
+   at back-button level, always visible inside Scores. */
+.score-headbar{position:sticky;top:0;z-index:5;margin-bottom:14px;padding:6px 0;background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(14px)}
+.pitch-photo-wrap .player-badges,.sub-photo-wrap .player-badges{position:absolute;left:-14px;top:-6px;z-index:2;display:flex;flex-direction:column;gap:3px}
+.sub-photo-wrap{position:relative;display:inline-flex}
+.player-badge{display:inline-flex;align-items:center;gap:2px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:var(--card);border:1px solid var(--line);color:var(--text);font-size:9.5px;font-weight:800;line-height:1;box-shadow:var(--card-shadow)}
+.player-badge b{font-size:9.5px}
+.player-badge.goal{background:#fff;border-color:#fff;color:#1a9e4b}
+.player-badge.assist{background:#2563eb;border-color:#2563eb;color:#fff}
+.player-badge.own{background:#d92d20;border-color:#d92d20;color:#fff}
+.player-badge.booked{min-width:11px;width:11px;height:15px;padding:0;border-radius:3px}
+.player-badge.booked.yellow{background:#f2c94c;border-color:#d9a400}
+.player-badge.booked.red{background:#d92d20;border-color:#b42318}
+.pitch-subline{max-width:120px;color:var(--muted);font-size:9.5px;font-weight:700;line-height:1.25;text-shadow:0 1px 6px var(--card);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lineup-sub-text{display:flex;flex-direction:column;min-width:0}
+.lineup-sub-meta{color:var(--muted);font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Scores boxes (2026-12-23, user: dedicated boxes like Settings):
+   each option group is its own card — search preload groups,
+   notifications/following, tables, team hero/next/last/squad,
+   player profile/stats, match-detail sections. */
+.score-box{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px 18px;box-shadow:var(--card-shadow);margin-bottom:12px;min-width:0}
+.score-box-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:8px}
+.score-box-head h3{margin:0;color:var(--text);font-size:16px}
+.score-box-head span{color:var(--muted);font-size:12.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.score-box .score-scorers{border-bottom:none;padding-bottom:0;margin-bottom:0}
+.score-box .score-lineups,.score-box .score-stats,.score-box.score-h2h{margin-top:0;padding-top:0;border-top:none}
+.score-box .score-facts{margin-top:4px}
+#scoreMatchBody.score-detail{background:transparent;border:none;box-shadow:none;padding:0;margin-top:0}
+.score-detail-head{margin:2px 2px 12px}
+/* Search suggestion panel under the toolbar. */
+.score-suggest{margin:-2px 0 14px;max-height:min(70vh,640px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
+.score-suggest::-webkit-scrollbar{display:none}
+.score-suggest.hidden{display:none}
+.score-suggest .score-box{margin-bottom:10px;padding:12px 14px}
+.score-item-row{display:flex;align-items:center;gap:6px;border-top:1px solid var(--line)}
+.score-item-row:first-of-type{border-top:none}
+.score-item-main{display:flex;align-items:center;gap:12px;flex:1;min-width:0;min-height:52px;padding:7px 4px;border:none;background:transparent;color:var(--text);text-align:left;cursor:pointer;font:inherit}
+.score-item-main .score-crest{width:38px;height:38px;font-size:11px;flex:none}
+.score-follow-star{flex:none;width:44px;height:44px;border:none;border-radius:999px;background:transparent;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.score-follow-star.on{color:#f5a623}
+.score-follow-star:focus-visible,.score-follow-btn:focus-visible,.score-notify-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.score-notify-btn{position:relative;flex:none;width:42px;height:42px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--text);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.score-notify-count{position:absolute;top:-4px;right:-4px;min-width:19px;height:19px;padding:0 5px;border-radius:999px;background:var(--accent);color:var(--accent-text);font-size:11px;font-weight:800;line-height:19px;text-align:center}
+.score-notify-count[hidden]{display:none}
+/* Team / player hero box. */
+.score-team-hero{text-align:center;padding:22px 18px 18px}
+.score-team-hero .score-crest{width:76px;height:76px;font-size:18px;margin:0 auto 10px}
+.score-team-hero h3{margin:0 0 6px;color:var(--text);font-size:21px;overflow-wrap:anywhere}
+.score-team-hero .score-detail-note{margin:0}
+.score-player-hero .player-photo.hero{margin:0 auto 10px}
+.score-follow-btn{display:inline-flex;align-items:center;gap:7px;min-height:42px;margin-top:14px;padding:9px 22px;border:1px solid var(--accent);border-radius:999px;background:var(--accent);color:var(--accent-text);font:inherit;font-size:14px;font-weight:800;cursor:pointer}
+.score-follow-btn svg{width:16px;height:16px}
+.score-follow-btn.on{background:transparent;color:var(--text);border-color:var(--line)}
+.score-form{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:12px;color:var(--muted);font-size:12.5px;font-weight:700}
+.score-form-chip{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:999px;color:#fff;font-size:12px;font-weight:800}
+.score-form-chip.w{background:#1a9e4b}
+.score-form-chip.d{background:#8a8f98}
+.score-form-chip.l{background:#d92d20}
+/* Next/Last rows with both crests. */
+.score-sub-match-teams{gap:9px}
+.score-sub-match-teams .score-crest{width:34px;height:34px;font-size:10px;flex:none}
+.score-sub-match-teams b.away{text-align:right}
+.score-sub-match-score{min-width:52px;text-align:center;padding:4px 8px;border-radius:999px;background:var(--ov-1)}
+.score-sub-match-meta{text-align:center}
+/* Notification toggles (Settings switch shape, our theme). */
+.score-notify-note{margin:0 0 6px}
+.score-notify-row{display:flex;align-items:center;gap:16px;min-height:58px;padding:9px 0;border-top:1px solid var(--line);cursor:pointer}
+.score-notify-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.score-notify-text b{color:var(--text);font-size:14.5px}
+.score-notify-text span{color:var(--muted);font-size:12.5px;line-height:1.4}
+.score-switch{flex:none;display:inline-flex}
+.score-switch input{position:absolute;opacity:0;width:1px;height:1px}
+.score-switch-track{position:relative;display:block;width:46px;height:28px;border-radius:999px;background:var(--ov-2);transition:background-color .16s ease}
+.score-switch-track::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:transform .16s ease}
+.score-switch input:checked + .score-switch-track{background:var(--stg-mark,var(--accent))}
+.score-switch input:checked + .score-switch-track::after{transform:translateX(18px)}
+.score-switch input:focus-visible + .score-switch-track{outline:2px solid var(--accent);outline-offset:2px}
+
+/* Scores recs 3-8 (2026-12-23): xG, H2H form, trending,
+   standings highlight, regular starters pitch. */
+.score-stat.xg .score-stat-name{color:var(--text);font-weight:800}
+.score-stat.xg .score-stat-bar{height:8px}
+.score-stat.xg .score-stat-bar .home{background:var(--accent)}
+.score-h2h-form{display:flex;flex-direction:column;gap:8px;margin:4px 0 12px}
+.score-h2h-form-row{display:flex;align-items:center;gap:10px;min-width:0}
+.score-h2h-form-name{flex:1;min-width:0;color:var(--text);font-size:13.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.score-form-chips{display:inline-flex;gap:4px;flex:none}
+.score-form-chips .score-form-chip{width:24px;height:24px;font-size:11px}
+.score-h2h-streak{flex:none;color:var(--muted);font-size:12px;font-weight:700}
+.score-trending-row{display:flex;gap:10px;overflow-x:auto;padding:2px 2px 6px;margin:0 -2px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.score-trending-row::-webkit-scrollbar{display:none}
+.score-trending-card{flex:0 0 218px;display:flex;flex-direction:column;gap:9px;padding:13px 14px;border:1px solid var(--line);border-radius:16px;background:var(--ov-1);color:var(--text);font:inherit;text-align:left;cursor:pointer}
+.score-trending-league{color:var(--muted);font-size:11.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.score-trending-teams{display:grid;grid-template-columns:30px minmax(0,1fr) auto;align-items:center;gap:6px 8px}
+.score-trending-teams .score-crest{width:30px;height:30px;font-size:9px}
+.score-trending-teams b{font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.score-trending-score{grid-row:1/3;grid-column:3;font-size:19px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.score-table tr.score-table-me td{background:color-mix(in srgb,var(--accent) 12%,transparent);font-weight:700}
+.score-starters-pitch{display:flex;flex-direction:column;justify-content:space-between;gap:14px;padding:18px 10px;border:1px solid var(--line);border-radius:18px;background:linear-gradient(180deg,color-mix(in srgb,#1a9e4b 8%,var(--card)),color-mix(in srgb,#1a9e4b 15%,var(--card)))}
+.score-starters-row{display:flex;justify-content:space-evenly;gap:6px}
+.score-starter{flex:1;min-width:0;max-width:96px;display:flex;flex-direction:column;align-items:center;gap:3px;padding:4px 2px;border:none;background:transparent;color:var(--text);font:inherit;cursor:pointer}
+.score-starter span{max-width:100%;font-size:11px;font-weight:700;line-height:1.2;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.score-starter small{color:var(--muted);font-size:10px;font-weight:700}
+.score-trending-teams>*:nth-child(4){grid-column:2;grid-row:2}
+.score-trending-teams>*:nth-child(5){grid-column:1;grid-row:2}
+
+/* Dedicated option tabs + clean match rows (Shihab
+   2026-12-23): one page per team/player/competition/country,
+   sticky tab bar under the back bar, instant panel swap.
+   Rows: aligned crests, plain vs, score pill only when
+   played, one-line muted meta, no repeated Not Started. */
+.score-tabbar{position:sticky;top:60px;z-index:5;display:flex;gap:6px;margin:0 0 12px;padding:6px;border:1px solid var(--line);border-radius:999px;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(14px);overflow-x:auto;scrollbar-width:none}
+.score-tabbar::-webkit-scrollbar{display:none}
+.score-tab{flex:1 0 auto;min-height:40px;padding:8px 16px;border:none;border-radius:999px;background:transparent;color:var(--muted);font:inherit;font-size:13.5px;font-weight:750;cursor:pointer;touch-action:manipulation;white-space:nowrap}
+.score-tab.on{background:var(--text);color:var(--bg)}
+.score-tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.score-tab-panel[hidden]{display:none}
+.score-sub-match{gap:4px;padding:12px 2px}
+.score-sub-match-teams{display:grid;grid-template-columns:32px minmax(0,1fr) 54px minmax(0,1fr) 32px;align-items:center;gap:9px}
+.score-sub-match-teams b{font-size:14px;font-weight:700;line-height:1.25}
+.score-sub-match-vs{text-align:center;color:var(--muted);font-size:12px;font-weight:700}
+.score-sub-match-score{justify-self:center;min-width:48px}
+.score-sub-match-meta{display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11.5px}
+.score-sub-match-meta>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.score-meta-dot{flex:none;opacity:.6}
+.score-sub-match-live{flex:none;color:var(--accent);font-weight:800}
+
+/* Hand-drag rows + featured swipe (2026-12-23). */
+.score-trending-row{touch-action:pan-x pan-y;scroll-snap-type:x proximity;overscroll-behavior-x:contain;cursor:grab}
+.score-trending-card{scroll-snap-align:start}
+.score-trending-row.dragging{cursor:grabbing;scroll-snap-type:none}
+.featured{touch-action:pan-y;cursor:grab}
+.featured.dragging{cursor:grabbing}
+/* Slide track: outgoing + incoming panels side by side, moved
+   together by WAAPI — no fade, no blank/ghost frame. Panel is
+   positioned so the absolute Watch Now row travels with it. */
+.featured-track{position:absolute;inset:0;z-index:1;display:flex;will-change:transform}
+.featured-track>.featured-info{position:relative;flex:0 0 100%;width:100%;max-width:none;box-sizing:border-box}
+.featured-track .featured-in{animation:none;max-width:720px}
+
+/* Voice list 2026-12-23: matches controls, league icons,
+   trophies, top players, competition filter. */
+.score-league-icon{display:inline-flex;flex:none}
+.score-league-icon .score-crest{width:26px;height:26px;font-size:8px}
+.score-trending-league{display:flex;align-items:center;gap:7px}
+.score-meta-league{display:inline-flex;align-items:center;gap:5px}
+.score-meta-league .score-crest{width:18px;height:18px;font-size:6px}
+.score-match-controls{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+.score-seg-group{display:flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:999px;background:var(--card)}
+.score-seg{border:0;background:none;color:var(--muted);font:inherit;font-size:13px;font-weight:700;padding:8px 14px;border-radius:999px;cursor:pointer;white-space:nowrap}
+.score-seg.on{background:var(--text);color:var(--bg)}
+/* Competition dropdown box + small floating popup (Shihab
+   2026-12-23 ~23:47 Dhaka): box shows the selected
+   competition, tap opens a compact popup anchored under it;
+   the list scrolls inside the popup, all competitions
+   reachable, page visible behind the dim. */
+.score-comp-filter{padding:2px 2px 10px}
+.score-comp-select{display:inline-flex;align-items:center;gap:8px;max-width:100%;border:1px solid var(--line);background:var(--card);color:var(--text);font:inherit;font-size:13.5px;font-weight:700;padding:7px 8px 7px 12px;border-radius:10px;cursor:pointer;white-space:nowrap}
+.score-comp-select:active{background:var(--ov-1)}
+.score-comp-select .score-crest{width:22px;height:22px;font-size:7px}
+.score-comp-select-lbl{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.score-comp-select-chev{flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:7px;background:var(--ov-1);color:var(--muted)}
+.score-comp-select-chev svg{width:15px;height:15px}
+.score-comp-backdrop{position:fixed;inset:0;z-index:165;background:rgba(0,0,0,.45)}
+.score-comp-backdrop[hidden]{display:none}
+.score-comp-popup{position:fixed;width:min(292px,calc(100vw - 24px));max-height:min(46dvh,380px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:6px;box-shadow:0 18px 48px rgba(0,0,0,.45);scrollbar-width:none}
+.score-comp-popup::-webkit-scrollbar{display:none}
+.score-comp-row .score-league-badge,.score-comp-select .score-league-badge{min-width:26px;width:26px;height:26px;padding:0;font-size:8.5px;border-radius:8px}
+.score-comp-row{display:flex;align-items:center;gap:10px;width:100%;min-height:46px;padding:7px 10px;border:0;border-radius:9px;background:none;color:var(--text);font:inherit;font-size:14.5px;font-weight:600;text-align:left;cursor:pointer}
+.score-comp-row:active{background:var(--ov-1)}
+.score-comp-row .score-crest{width:26px;height:26px;font-size:8px;flex:none}
+.score-comp-row-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.score-comp-row-name{display:flex;flex-direction:column}
+.score-comp-row-sub{color:var(--muted);font-size:11.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.score-comp-row.on{color:var(--accent)}
+.score-comp-all-ico{flex:none;display:grid;place-items:center;width:26px;height:26px;color:var(--muted)}
+.score-comp-all-ico svg{width:19px;height:19px}
+.score-comp-row.on .score-comp-all-ico{color:var(--accent)}
+.score-comp-check{flex:none;display:none;place-items:center;color:var(--accent)}
+.score-comp-check svg{width:18px;height:18px}
+.score-comp-row.on .score-comp-check{display:grid}
+.score-comp-head{display:inline-flex;align-items:center;gap:8px}
+.score-trophy-total{margin:0 0 10px;color:var(--muted)}
+.score-trophy-total b{color:var(--text);font-size:22px}
+.score-trophy-row{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+.score-trophy-row span{flex:1}
+.score-top-value{font-size:16px;font-variant-numeric:tabular-nums}
+.score-coach-row{cursor:default}
+.score-comp-head .score-crest,.score-trophy-row .score-crest{width:28px;height:28px;font-size:8px;flex:none}
+
+/* Schedule grouping by competition (Shihab 2026-12-24). */
+.score-matches-count{margin:2px 2px 10px;font-size:17px}
+.score-comp-group{padding-top:13px}
+.score-comp-group-head{display:flex;align-items:center;gap:11px;padding:0 2px 11px}
+.score-comp-group-head .score-league-icon .score-crest{width:34px;height:34px;font-size:10px;flex:none}
+.score-comp-group-head .score-league-badge{min-width:34px;width:34px;height:34px;padding:0;font-size:10px;border-radius:10px}
+.score-comp-group-text{display:flex;flex-direction:column;min-width:0}
+.score-comp-group-text b{font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.score-comp-group-text span{color:var(--muted);font-size:12.5px;font-weight:600}
+.score-grouped-row{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line)}
+.score-grouped-main{flex:1;min-width:0;display:flex;align-items:center;gap:12px;border:0;background:none;color:var(--text);font:inherit;text-align:left;padding:11px 2px;cursor:pointer}
+.score-grouped-when{flex:none;width:58px;display:flex;flex-direction:column;gap:3px;color:var(--muted);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.score-grouped-when .live{color:var(--accent);font-weight:800}
+.score-grouped-teams{flex:1;min-width:0;display:flex;flex-direction:column;gap:7px}
+.score-grouped-team{display:flex;align-items:center;gap:9px;min-width:0}
+.score-grouped-team .score-crest{width:26px;height:26px;font-size:8px;flex:none}
+.score-grouped-team b{flex:1;min-width:0;font-size:14.5px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.score-grouped-score{flex:none;font-size:15px;font-weight:800;font-variant-numeric:tabular-nums}
+.score-grouped-result{flex:none;width:30px;height:30px;font-size:13px}
+.score-grouped-row .score-match-bell{flex:none;width:42px;height:42px}
+
+/* Previous-matches batching (Shihab 2026-12-24): Load more
+   button + off-screen grouped boxes skip layout/paint, so a
+   long previous list never makes the page laggy. */
+.score-load-more{display:block;width:100%;min-height:48px;margin:2px 0 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--text);font:inherit;font-size:14px;font-weight:650;cursor:pointer}
+.score-comp-group{content-visibility:auto;contain-intrinsic-size:auto 180px}

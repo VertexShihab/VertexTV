@@ -1,0 +1,2024 @@
+/* ==========================================================================
+   VertexTV Android — player / watch / multi-view mobile layer.
+   Design: player-a2 + multiview-a (dark/light), Row D up-next rows.
+   EVERY rule is scoped under html.mobile[data-theme] (shell agent owns that class
+   and the bottom nav); desktop rendering is untouched. Load this sheet
+   LAST (after mobile.css). Shell contract used: --m-nav-h is the
+   bottom-nav height incl. safe-area (62px + inset), nav z 140 and
+   hidden in player-mode / multi-view, header 56px above .app-main.
+   Coordinator hooks (set on html.mobile[data-theme] if the shell differs):
+     --pm-sticky-top       sticky watch-player offset (default 0)
+     --pm-sheet-pad-b      settings-sheet bottom padding override
+   No backdrop blur anywhere in this layer (scrolling surfaces stay
+   opaque); player chrome over video is transparent + light scrims.
+   ========================================================================== */
+
+html.mobile {
+  --pm-nav-h: var(--m-nav-h, calc(62px + env(safe-area-inset-bottom, 0px)));
+  --pm-safe-t: env(safe-area-inset-top, 0px);
+  --pm-safe-r: env(safe-area-inset-right, 0px);
+  --pm-safe-b: env(safe-area-inset-bottom, 0px);
+  --pm-safe-l: env(safe-area-inset-left, 0px);
+  --pm-pad: 16px;
+  --pm-live: #ff3048;
+  /* LIVE chip blue (Shihab 2026-12-23, fullscreen design A):
+     the chip is blue in fullscreen and portrait alike; the seek
+     fill / clock keep the red live accent above. */
+  --pm-live-blue: #2563eb;
+  --pm-sheet-pad-b: calc(18px + var(--pm-nav-h));
+  -webkit-tap-highlight-color: transparent;
+}
+html.mobile[data-theme] button { touch-action: manipulation; }
+
+/* ==========================================================================
+   WATCH PAGE — sticky 16:9 player, title/score, Servers, Up next
+   ========================================================================== */
+
+/* Edge-to-edge player: shell #main padding must not inset watch. */
+html.mobile[data-theme] body.watch-mode #main {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+/* display:contents lets the slot stick for the whole page height
+   (its parent becomes .wp, not just the main column). */
+html.mobile[data-theme] .wp {
+  flex-direction: column;
+  gap: 0;
+  padding: 0 0 28px; /* shell .app-main already reserves the nav */
+}
+html.mobile[data-theme] .wp-main { display: contents; }
+html.mobile[data-theme] .wp-side {
+  width: 100%;
+  position: static;
+  max-height: none;
+  overflow: visible;
+  padding: 6px var(--pm-pad) 0;
+}
+
+html.mobile[data-theme] .wp-slot {
+  position: sticky;
+  top: var(--pm-sticky-top, 0px);
+  z-index: 30;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 0;
+  background: #000;
+}
+html.mobile[data-theme] #player-root.watch-page {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+html.mobile[data-theme] .wp-mini-placeholder { border: 0; border-radius: 0; }
+html.mobile[data-theme] .wp-mini-copy strong { font-size: 16px; }
+html.mobile[data-theme] .wp-mini-copy .wp-pill { min-height: 44px; padding: 10px 20px; }
+
+html.mobile[data-theme] .wp-title {
+  margin: 16px var(--pm-pad) 4px;
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+  line-height: 1.25;
+}
+html.mobile[data-theme] .wp-meta {
+  margin: 0 var(--pm-pad);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+/* Concept A order below the player (Shihab 2026-12-23): match
+   name, meta, Servers, Up next — nothing else. Follow/Multi-view
+   pills are not in the mock (multi-view stays in the player
+   chrome top-right), and neither are the Search servers bar or
+   its Fastest sort pill. */
+html.mobile[data-theme] .wp-actions { display: none; }
+html.mobile[data-theme] .wp-ep-panel .an-search-wrap,
+html.mobile[data-theme] .wp-ep-panel .an-icon-btn { display: none; }
+html.mobile[data-theme] .wp-pill {
+  min-height: 44px;
+  padding: 10px 16px;
+  font-size: 13.5px;
+}
+
+/* ---------------- Servers panel (design A2) ---------------- */
+html.mobile[data-theme] .wp-episodes-host { margin-top: 18px; padding: 0 var(--pm-pad); }
+html.mobile[data-theme] .wp-panel {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html.mobile[data-theme] .wp-ep-panel .an-sec-head { margin-bottom: 12px; row-gap: 10px; }
+html.mobile[data-theme] .wp-ep-panel .an-sec-title { flex: 1 1 100%; align-items: baseline; justify-content: space-between; }
+html.mobile[data-theme] .wp-ep-panel .an-sec-title h2 { font-size: 19px; font-weight: 800; }
+html.mobile[data-theme] .wp-ep-panel .an-count { font-size: 13px; }
+html.mobile[data-theme] .wp-ep-panel .an-search-wrap { flex: 1 1 180px; order: 3; }
+html.mobile[data-theme] .wp-ep-panel .an-search {
+  width: 100%;
+  height: 44px;
+  border-radius: 999px;
+  font-size: 14px;
+}
+html.mobile[data-theme] .wp-ep-panel .an-icon-btn {
+  order: 4;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+}
+html.mobile[data-theme] .wp-ep-panel .an-eps {
+  grid-template-columns: 1fr;
+  gap: 12px;
+  margin-top: 2px;
+}
+
+/* Server row: status dot · name/sub · quality badge · ping · check.
+   Ping/sub/quality text are tagged by player.js (Android mobile
+   enhancer); without it the row still reads cleanly. */
+html.mobile[data-theme] .wp-ep-panel .eprow {
+  min-height: 74px;
+  padding: 14px;
+  gap: 10px;
+  border-radius: 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  content-visibility: visible;
+}
+html.mobile[data-theme] .wp-ep-panel .eprow::before {
+  content: "";
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #2fbf71;
+}
+html.mobile[data-theme] .wp-ep-panel .eprow.is-offline::before { background: #e8a13a; }
+html.mobile[data-theme] .wp-ep-panel .eprow.current {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--card);
+}
+html.mobile[data-theme] .wp-ep-panel .eprow-body { order: 1; }
+html.mobile[data-theme] .wp-ep-panel .eprow-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+html.mobile[data-theme] .wp-ep-panel .eprow.current .eprow-title { color: var(--text-strong); }
+html.mobile[data-theme] .m-srv-sub {
+  display: block;
+  margin-top: 3px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Badges row is dismantled on mobile: ping moves out (player.js),
+   the rest duplicates the dot / quality badge / selected state. */
+html.mobile[data-theme] .wp-ep-panel .eprow-badges { display: none; }
+html.mobile[data-theme] .wp-ep-panel .eprow-thumb {
+  order: 2;
+  width: auto;
+  height: auto;
+  min-height: 30px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.2px;
+  text-shadow: none;
+  background: var(--ov-1) !important;
+  color: var(--muted);
+  border: 1px solid var(--line-2);
+  white-space: nowrap;
+}
+html.mobile[data-theme] .wp-ep-panel .eprow[data-m-tier="fhd"] .eprow-thumb,
+html.mobile[data-theme] .wp-ep-panel .eprow[data-m-tier="4k"] .eprow-thumb {
+  background: rgba(37, 99, 235, 0.16) !important;
+  border-color: rgba(59, 130, 246, 0.55);
+  color: #60a5fa;
+}
+html.mobile[data-theme] .wp-ep-panel .eprow[data-m-tier="hd"] .eprow-thumb {
+  background: rgba(14, 165, 233, 0.14) !important;
+  border-color: rgba(56, 189, 248, 0.5);
+  color: #38bdf8;
+}
+html.mobile[data-theme="light"] .wp-ep-panel .eprow[data-m-tier="fhd"] .eprow-thumb,
+html.mobile[data-theme="light"] .wp-ep-panel .eprow[data-m-tier="4k"] .eprow-thumb {
+  background: rgba(37, 99, 235, 0.1) !important;
+  color: #1d4ed8;
+}
+html.mobile[data-theme="light"] .wp-ep-panel .eprow[data-m-tier="hd"] .eprow-thumb {
+  background: rgba(14, 165, 233, 0.1) !important;
+  color: #0369a1;
+}
+html.mobile[data-theme] .wp-ep-panel .m-ping {
+  order: 3;
+  flex: none;
+  font-size: 13.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  background: none;
+  padding: 0;
+}
+/* Selected check; unselected rows show no trailing icon (design A2). */
+html.mobile[data-theme] .wp-ep-panel .eprow-play { display: none; order: 4; }
+html.mobile[data-theme] .wp-ep-panel .eprow.current .eprow-play {
+  display: flex;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  background: var(--accent);
+  color: #fff;
+}
+html.mobile[data-theme] .wp-ep-panel .eprow.current .eprow-play svg { display: none; }
+html.mobile[data-theme] .wp-ep-panel .eprow.current .eprow-play::after {
+  content: "";
+  width: 13px;
+  height: 8px;
+  border-left: 2.5px solid #fff;
+  border-bottom: 2.5px solid #fff;
+  transform: rotate(-45deg) translate(1px, -1px);
+}
+html.mobile[data-theme] .wp-loading { padding: 18px 2px; font-size: 14px; }
+
+/* ---------------- Up next (Row D: crest over name) ---------------- */
+html.mobile[data-theme] .m-upnext-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 10px 0 12px;
+}
+html.mobile[data-theme] .m-upnext-head strong {
+  font-size: 19px;
+  font-weight: 800;
+  color: var(--text-strong);
+}
+html.mobile[data-theme] .m-upnext-head span { font-size: 13.5px; color: var(--muted); }
+html.mobile[data-theme] .wp-chips {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-bottom: 14px;
+  padding-bottom: 2px;
+}
+html.mobile[data-theme] .wp-chips::-webkit-scrollbar { display: none; }
+html.mobile[data-theme] .wp-chip {
+  flex: none;
+  min-height: 44px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  font-size: 13.5px;
+}
+
+html.mobile[data-theme] .wp-rec {
+  display: block;
+  margin: 0 0 12px;
+  padding: 18px 16px 14px;
+  border-radius: 18px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  content-visibility: visible;
+  contain-intrinsic-size: none;
+}
+html.mobile[data-theme] .wp-rec.current {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+html.mobile[data-theme] .wp-rec:active { background: var(--raised); }
+/* Original thumb/body are replaced by the Row D structure player.js
+   builds (names/score are one text node in the desktop DOM). Rows it
+   could not parse keep the desktop layout, restyled to fit. */
+html.mobile[data-theme] .wp-rec[data-m-rowd] .wp-rec-thumb,
+html.mobile[data-theme] .wp-rec[data-m-rowd] .wp-rec-body { display: none; }
+html.mobile[data-theme] .wp-rec:not([data-m-rowd]) {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+html.mobile[data-theme] .wp-rec:not([data-m-rowd]) .wp-rec-thumb {
+  width: 118px;
+  height: 72px;
+  border-radius: 12px;
+}
+html.mobile[data-theme] .wp-rec:not([data-m-rowd]) .wp-rec-thumb .wp-crest {
+  width: 38px;
+  height: 38px;
+  font-size: 15px;
+}
+html.mobile[data-theme] .wp-rec-now {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+}
+html.mobile[data-theme] .wp-rec { position: relative; }
+
+html.mobile[data-theme] .m-rec-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+}
+html.mobile[data-theme] .m-rec-team {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  text-align: center;
+}
+html.mobile[data-theme] .m-rec-team .wp-crest {
+  width: 54px;
+  height: 54px;
+  flex: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  object-fit: contain;
+  padding: 7px;
+  box-sizing: border-box;
+  background: var(--ov-1);
+  border: 1px solid var(--line);
+  color: var(--text-strong);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+}
+html.mobile[data-theme] .m-rec-name {
+  max-width: 100%;
+  font-size: 15.5px;
+  font-weight: 650;
+  line-height: 1.25;
+  color: var(--text-strong);
+  overflow-wrap: break-word;
+}
+html.mobile[data-theme] .m-rec-centre {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding-top: 8px;
+  min-width: 76px;
+  text-align: center;
+}
+html.mobile[data-theme] .m-rec-score {
+  font-size: 27px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-strong);
+  white-space: nowrap;
+}
+html.mobile[data-theme] .m-rec-clock {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--muted);
+  white-space: nowrap;
+}
+html.mobile[data-theme] .m-rec-clock.live { color: var(--pm-live); }
+html.mobile[data-theme] .m-rec-league {
+  display: block;
+  margin-top: 14px;
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==========================================================================
+   PLAYER CHROME — fully transparent over video, light scrims only.
+   Top-left back+title · top-right LIVE + multi-view + gear ·
+   centre -10 / pause / +10 · score bug · DVR seek + Go Live ·
+   bottom-left lock (no volume button on mobile — vertical swipe
+   right = volume, left = brightness) · bottom-right aspect /
+   mini / fullscreen.
+   Existing buttons are repositioned (no duplicate controls); the
+   idle auto-hide (.idle / .clean) behaviour is preserved as-is.
+   ========================================================================== */
+
+html.mobile[data-theme] #player-root:not(.watch-page):not(.mini) {
+  position: fixed;
+  inset: 0;
+  top: 0;
+  z-index: 90;
+}
+html.mobile[data-theme] #player-root:fullscreen {
+  position: fixed;
+  inset: 0;
+  border: 0;
+  border-radius: 0;
+  background: #000;
+}
+/* Settings sheet must sit above the bottom nav. */
+html.mobile[data-theme] #player-root:has(#pSheet:not(.hidden)) { z-index: 130; }
+
+/* ---- top bar ----
+   Mock Concept A: the row hugs the player's top edge. The watch
+   slot already sits BELOW the status inset (mobile.css pads .wp
+   and sticks the slot at env(safe-area-inset-top)), so adding
+   --pm-safe-t again here double-counted it and pushed back /
+   title / LIVE / gear ~38px down the picture on a real phone
+   (Shihab 2026-12-23). Only true fullscreen, where the player
+   owns the whole screen, keeps the inset. */
+html.mobile[data-theme] .player-sub {
+  align-items: center;
+  gap: 6px;
+  padding:
+    4px
+    max(10px, var(--pm-safe-r))
+    4px
+    max(8px, var(--pm-safe-l));
+  background: transparent;
+  touch-action: manipulation;
+}
+html.mobile[data-theme] #player-root:fullscreen .player-sub {
+  padding-top: calc(4px + var(--pm-safe-t));
+}
+html.mobile[data-theme] .player-sub::before {
+  height: 104px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.55), transparent);
+}
+html.mobile[data-theme] .player-title {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  padding-top: 0;
+  flex: 1;
+  /* Long live subtitles must ellipsize, not push the LIVE/gear
+     actions off the right edge. */
+  min-width: 0;
+}
+html.mobile[data-theme] .player-title strong {
+  font-size: 16.5px;
+  font-weight: 750;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html.mobile[data-theme] .player-title span {
+  font-size: 12.5px;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html.mobile[data-theme] .player-title span:not(:empty)::before { content: none; }
+html.mobile[data-theme] .player-sub .grow { display: none; }
+
+/* DOM order is already LIVE · multi-view · gear; pin it with flex
+   order so a future reorder cannot drift from the design. */
+html.mobile[data-theme] .player-top-actions {
+  gap: 2px;
+  padding: 0;
+  margin-left: 0;
+  background: transparent;
+}
+html.mobile[data-theme] #p-live { order: 1; }
+html.mobile[data-theme] #p-multiview { order: 2; }
+html.mobile[data-theme] #p-settings-top { order: 3; }
+html.mobile[data-theme] .live-badge {
+  height: 28px;
+  padding: 0 11px 0 9px;
+  margin: 0 4px 0 0;
+  gap: 6px;
+  font-size: 11px;
+  letter-spacing: 0.6px;
+  background: var(--pm-live-blue);
+  color: #fff;
+  box-shadow: 0 4px 16px rgba(37, 99, 235, 0.45);
+}
+html.mobile[data-theme] .live-badge::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+/* ---- touch targets ---- */
+html.mobile[data-theme] #player-root .pbtn,
+html.mobile[data-theme] #player-root .p-back {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+}
+html.mobile[data-theme] .player-top-actions .pbtn { width: 44px; height: 44px; }
+html.mobile[data-theme] .player-top-actions .pbtn svg,
+html.mobile[data-theme] .controls .pbtn svg { width: 19px; height: 19px; }
+html.mobile[data-theme] .p-back svg { width: 19px; height: 19px; }
+html.mobile[data-theme] #player-root .pbtn:active { background: rgba(255, 255, 255, 0.22); }
+
+/* ---- bottom bar + seek ----
+   Seekbar low like the mock (Shihab 2026-12-23): 24px seek row
+   overlapping a 38px control row tight under it, nothing below
+   the controls — seek centre ~39px off the bottom edge, bottom
+   buttons centred ~19px off it, matching Concept A proportions.
+   touch-action: the shell must NOT be `none` — it intersects
+   with every button's `manipulation` and Android WebView then
+   treats chrome presses as raw gestures (buttons felt dead).
+   The video itself keeps `none` (styles.css) for swipes. */
+html.mobile[data-theme] .player-shell { touch-action: manipulation; }
+html.mobile[data-theme] .player-shell .p-menu { touch-action: pan-y; }
+html.mobile[data-theme] .player-bottom {
+  padding:
+    0
+    max(10px, var(--pm-safe-r))
+    0
+    max(10px, var(--pm-safe-l));
+  background: transparent;
+  touch-action: manipulation;
+}
+html.mobile[data-theme] .player-bottom::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 132px;
+  background: linear-gradient(0deg, rgba(0, 0, 0, 0.55), transparent);
+  pointer-events: none;
+  z-index: -1;
+  transition: opacity var(--slow, 260ms) var(--ease);
+}
+html.mobile[data-theme] #player-root.idle .player-bottom::before,
+html.mobile[data-theme] #player-root.clean .player-bottom::before { opacity: 0; }
+html.mobile[data-theme] #player-root:fullscreen .player-bottom,
+html.mobile[data-theme] body.player-window-fullscreen #player-root .player-bottom {
+  padding-bottom: var(--pm-safe-b);
+}
+
+html.mobile[data-theme] .seek-row { gap: 10px; margin-bottom: -14px; min-height: 24px; }
+/* Fullscreen only (Shihab 2026-12-23): seekbar a touch higher so
+   it clears the bottom button row instead of almost touching it.
+   Portrait watch keeps the low mock position above. Go Live /
+   quality badge / score bug shift up with it (their fullscreen
+   rules below), keeping their relative gaps. */
+html.mobile[data-theme] #player-root:fullscreen .seek-row,
+html.mobile[data-theme] body.player-window-fullscreen #player-root .seek-row {
+  margin-bottom: -4px;
+}
+html.mobile[data-theme] .ptime {
+  width: auto;
+  min-width: 46px;
+  flex: 0 0 auto;
+  font-size: 13px;
+}
+html.mobile[data-theme] #p-dur { min-width: 46px; }
+/* Live: no duration label — the Go Live text owns the right end. */
+html.mobile[data-theme] #player-root:has(#p-live:not([hidden])) #p-dur { display: none; }
+/* Behind live: leave room so the text never covers the thumb. */
+html.mobile[data-theme] #player-root:has(.p-behind[style*="flex"]) .seek-row {
+  padding-right: 78px;
+}
+html.mobile[data-theme] .seek-track { height: 24px; touch-action: none; }
+html.mobile[data-theme] .seek-track::before,
+html.mobile[data-theme] .seek-buffer,
+html.mobile[data-theme] .seek-fill { height: 4px; }
+html.mobile[data-theme] .seek-track:hover::before,
+html.mobile[data-theme] .seek-track.drag::before,
+html.mobile[data-theme] .seek-track:hover .seek-buffer,
+html.mobile[data-theme] .seek-track:hover .seek-fill,
+html.mobile[data-theme] .seek-track.drag .seek-buffer,
+html.mobile[data-theme] .seek-track.drag .seek-fill { height: 5px; }
+html.mobile[data-theme] .seek-fill { background: var(--pm-live); }
+html.mobile[data-theme] .seek-thumb {
+  width: 16px;
+  height: 16px;
+  margin-left: -8px;
+  transform: scale(1);
+}
+html.mobile[data-theme] .seek-tip { display: none; }
+
+/* Control row tight under the seekbar; left padding reserves the
+   lock button's slot (it is shell-absolute so it can stay visible
+   as the unlock button while the locked bottom bar is hidden). */
+html.mobile[data-theme] .controls { gap: 2px; min-height: 38px; padding-left: 46px; }
+html.mobile[data-theme] #player-root .controls .pbtn { width: 40px; height: 40px; min-width: 40px; min-height: 40px; }
+html.mobile[data-theme] .controls > .pbtn:first-child { margin-left: 0; }
+html.mobile[data-theme] .controls > .pbtn:last-child { margin-right: 0; }
+/* No volume button/icon on mobile (Shihab 2026-12-23): level is
+   the right-half vertical swipe (+ hardware keys); the lock
+   button takes the speaker's bottom-left place. */
+html.mobile[data-theme] .vol-wrap { display: none !important; }
+html.mobile[data-theme] .controls .grow { order: 2; }
+html.mobile[data-theme] #p-aspect { order: 3; }
+html.mobile[data-theme] #p-mini { order: 4; }
+html.mobile[data-theme] #p-full { order: 5; }
+
+/* ---- centre transport: Option C minimal floating (Shihab
+   2026-12-24) — no circle/background, big white icon + shadow,
+   wide spacing. .player-shell is a size container, so cqh
+   centres them on the picture in watch slot and fullscreen
+   alike. They live inside .player-bottom, so idle/clean/mini
+   hiding still applies. */
+html.mobile[data-theme] #p-play,
+html.mobile[data-theme] #p-back10,
+html.mobile[data-theme] #p-fwd10 {
+  position: absolute;
+  border-radius: 50%;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: #fff;
+}
+html.mobile[data-theme] #p-play {
+  width: 64px;
+  height: 64px;
+  min-width: 64px;
+  min-height: 64px;
+  left: 50%;
+  bottom: calc(50cqh - 32px);
+  transform: translateX(-50%);
+}
+html.mobile[data-theme] #p-play svg { width: 44px; height: 44px; filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.75)); }
+html.mobile[data-theme] #p-back10,
+html.mobile[data-theme] #p-fwd10 {
+  width: 58px;
+  height: 58px;
+  min-width: 58px;
+  min-height: 58px;
+  bottom: calc(50cqh - 29px);
+}
+html.mobile[data-theme] #p-back10 { left: calc(50% - 147px); }
+html.mobile[data-theme] #p-fwd10 { left: calc(50% + 89px); }
+html.mobile[data-theme] #p-back10 svg,
+html.mobile[data-theme] #p-fwd10 svg { width: 40px; height: 40px; filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.75)); }
+html.mobile[data-theme] #p-play:active,
+html.mobile[data-theme] #p-back10:active,
+html.mobile[data-theme] #p-fwd10:active { background: transparent; opacity: 0.65; }
+
+/* Short picture (portrait watch slot): centre row rides a little
+   high so it clears the score bug + seekbar, per design A2. */
+@container (max-height: 320px) {
+  /* Portrait watch slot (~220px tall): centre row centred on the
+     picture like the mock, title + league sub both shown (mock
+     Concept A). #player-root prefix: the generic .pbtn 44px rule
+     out-specifies a bare #p-play, which kept buttons at 44px. */
+  html.mobile[data-theme] .player-title span { display: block; font-size: 12px; }
+  html.mobile[data-theme] #player-root #p-play {
+    width: 56px;
+    height: 56px;
+    min-width: 56px;
+    min-height: 56px;
+    bottom: calc(50cqh - 28px);
+  }
+  html.mobile[data-theme] #p-play svg { width: 40px; height: 40px; }
+  html.mobile[data-theme] #player-root #p-back10,
+  html.mobile[data-theme] #player-root #p-fwd10 {
+    width: 52px;
+    height: 52px;
+    min-width: 52px;
+    min-height: 52px;
+    bottom: calc(50cqh - 26px);
+  }
+  html.mobile[data-theme] #p-back10 { left: calc(50% - 126px); }
+  html.mobile[data-theme] #p-fwd10 { left: calc(50% + 74px); }
+  html.mobile[data-theme] #p-back10 svg,
+  html.mobile[data-theme] #p-fwd10 svg { width: 38px; height: 38px; }
+  html.mobile[data-theme] .player-title strong { font-size: 15.5px; }
+}
+/* Loading: spinner + plain expectation text under it (player.js
+   maps raw stages to friendly text; never "Manifest…"), centre
+   transport hides while spinner is on. */
+html.mobile[data-theme] .player-stage {
+  top: calc(50% + 38px);
+  max-width: calc(100% - 48px);
+  white-space: normal;
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+html.mobile[data-theme] #player-root:has(.player-spinner.on) #p-play,
+html.mobile[data-theme] #player-root:has(.player-spinner.on) #p-back10,
+html.mobile[data-theme] #player-root:has(.player-spinner.on) #p-fwd10 {
+  opacity: 0; pointer-events: none;
+}
+/* Seek thumb must not clip at either end. */
+html.mobile[data-theme] .seek-row { padding-left: 4px; padding-right: 4px; }
+html.mobile[data-theme] .seek-track { margin: 0 8px; }
+
+/* ---- score bug (built + painted by player.js, mobile only) ---- */
+html.mobile[data-theme] .p-scorebug {
+  position: absolute;
+  left: max(12px, var(--pm-safe-l));
+  bottom: 64px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px;
+  border-radius: 9px;
+  background: rgba(8, 6, 10, 0.78);
+  color: #fff;
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  transition: opacity var(--slow, 260ms) var(--ease);
+}
+html.mobile[data-theme] .p-scorebug[hidden] { display: none; }
+html.mobile[data-theme] .p-scorebug .m-bug-clock {
+  color: #ff5b6a;
+  border-left: 1px solid rgba(255, 255, 255, 0.28);
+  padding-left: 8px;
+}
+html.mobile[data-theme] #player-root.idle .p-scorebug,
+html.mobile[data-theme] #player-root.clean .p-scorebug { opacity: 0; }
+html.mobile[data-theme] #player-root.mini .p-scorebug,
+html.mobile[data-theme] #player-root.mini .p-behind { display: none !important; }
+html.mobile[data-theme] #player-root:has(#playerError:not(.hidden)) .p-scorebug { opacity: 0; }
+html.mobile[data-theme] #player-root:fullscreen .p-scorebug,
+html.mobile[data-theme] body.player-window-fullscreen #player-root .p-scorebug {
+  bottom: calc(74px + var(--pm-safe-b));
+}
+
+/* ---- Go Live (behind-live bar): transparent text only, no pill
+   outline/background (Shihab 2026-12-23). Centred on the seek
+   row (seek centre ~42px off the bottom, text box 32px tall ->
+   bottom 26px), right edge aligned with the quality badge. ---- */
+html.mobile[data-theme] .p-behind {
+  left: auto;
+  right: max(12px, var(--pm-safe-r));
+  bottom: 26px;
+  z-index: 5;
+  padding: 0;
+  gap: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+html.mobile[data-theme] .p-behind > span { display: none; }
+html.mobile[data-theme] .p-behind button {
+  min-width: 0;
+  min-height: 32px;
+  padding: 6px 2px;
+  border-radius: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.2px;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+  cursor: pointer;
+}
+html.mobile[data-theme] .p-behind button:active { background: transparent; opacity: 0.65; }
+html.mobile[data-theme] #player-root:fullscreen .p-behind,
+html.mobile[data-theme] body.player-window-fullscreen #player-root .p-behind {
+  bottom: calc(36px + var(--pm-safe-b));
+}
+
+/* Quality badge (Shihab 2026-12-23): NO badge on the portrait
+   watch player; in FULLSCREEN only it shows as a small glass pill
+   at the bottom right, ABOVE the Go Live text with a clear 12px
+   gap and the right edges aligned (Go Live: right
+   max(12px,safe-r), bottom 36px+safe-b, 32px tall -> its top is
+   68px+safe-b; badge bottom 77px+safe-b, which also clears the
+   seekbar when Go Live is absent). Element + data-tier
+   come from player.js (_paintQualityBadge); tier colours match
+   the desktop badge dots in styles.css: SD grey / HD 720p sky /
+   FHD 1080p blue / 4K gold. Idle/clean hide it with the chrome
+   (.p-chrome rule in styles.css); locked hides it below. */
+html.mobile[data-theme] #player-root .quality-badge { display: none !important; }
+html.mobile[data-theme] #player-root:fullscreen .quality-badge:not([hidden]),
+html.mobile[data-theme] body.player-window-fullscreen #player-root .quality-badge:not([hidden]) {
+  display: inline-flex !important;
+  right: max(12px, var(--pm-safe-r));
+  bottom: calc(77px + var(--pm-safe-b));
+  z-index: 6;
+  min-height: 32px;
+  padding: 6px 12px 6px 10px;
+  font-size: 12.5px;
+  background: rgba(8, 6, 10, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+html.mobile[data-theme] #player-root:fullscreen .quality-badge[data-tier="sd"] .qb-dot { background: #9ca3af; }
+html.mobile[data-theme] #player-root:fullscreen .quality-badge[data-tier="sd"] .qb-tier { color: #d1d5db; }
+html.mobile[data-theme] #player-root:fullscreen .quality-badge[data-tier="hd"] .qb-tier { color: #7dd3fc; }
+html.mobile[data-theme] #player-root:fullscreen .quality-badge[data-tier="fhd"] .qb-tier { color: #60a5fa; }
+html.mobile[data-theme] #player-root:fullscreen .quality-badge[data-tier="4k"] .qb-tier { color: #fbbf24; }
+
+/* ---- lock / unlock (mobile.js builds the button) ----
+   Bottom-left in the removed volume button's place, aligned with
+   the bottom control row (fullscreen and portrait watch alike;
+   shell-absolute, not inside .player-bottom, so it can stay
+   visible as the unlock button while the locked bar is hidden —
+   .controls padding-left reserves its slot). It is chrome:
+   idle/clean/mini hide it with everything else. Locked
+   (.m-locked on the root): all chrome and gestures are off
+   (mobile.js swallows the events); a tap anywhere toggles this
+   button's visibility (.m-show-unlock), tap again hides it. */
+html.mobile[data-theme] .m-lock-btn {
+  position: absolute;
+  left: max(10px, var(--pm-safe-l));
+  bottom: 0;
+  z-index: 8;
+  width: 42px;
+  height: 42px;
+  min-width: 42px;
+  min-height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  cursor: pointer;
+  transition: opacity var(--slow, 260ms) var(--ease), background var(--slow, 260ms) var(--ease);
+}
+html.mobile[data-theme] #player-root:fullscreen .m-lock-btn,
+html.mobile[data-theme] body.player-window-fullscreen #player-root .m-lock-btn {
+  bottom: var(--pm-safe-b);
+}
+html.mobile[data-theme] .m-lock-btn svg {
+  width: 19px;
+  height: 19px;
+  display: block;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.55));
+}
+html.mobile[data-theme] .m-lock-btn:active { background: rgba(255, 255, 255, 0.22); }
+html.mobile[data-theme] #player-root.idle .m-lock-btn,
+html.mobile[data-theme] #player-root.clean .m-lock-btn,
+html.mobile[data-theme] #player-root.mini .m-lock-btn {
+  opacity: 0;
+  pointer-events: none;
+}
+html.mobile[data-theme] #player-root.m-locked .player-sub,
+html.mobile[data-theme] #player-root.m-locked .player-bottom,
+html.mobile[data-theme] #player-root.m-locked .quality-badge,
+html.mobile[data-theme] #player-root.m-locked .p-behind,
+html.mobile[data-theme] #player-root.m-locked .p-scorebug,
+html.mobile[data-theme] #player-root.m-locked .p-toast {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+html.mobile[data-theme] #player-root.m-locked .m-lock-btn {
+  opacity: 0;
+  pointer-events: none;
+}
+html.mobile[data-theme] #player-root.m-locked.m-show-unlock .m-lock-btn {
+  opacity: 1;
+  pointer-events: auto;
+  /* Locked chrome is gone, so the lone unlock button gets the
+     glass disc back for affordance over bright video. */
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(8, 6, 10, 0.45);
+}
+
+/* ---- volume / brightness swipe (mobile.js) ----
+   Right-half vertical swipe = volume, left-half = brightness.
+   No native brightness bridge exists in MainActivity (only
+   setPlayerFullscreen), so brightness is a black dim overlay
+   over the video only: below chrome/spinner (z 2), never
+   intercepting touches. The indicator pill hugs the swiped
+   side's screen edge (volume right, brightness left), clear of
+   the centre transport, and fades out after the swipe. */
+html.mobile[data-theme] .m-bright-dim {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+}
+html.mobile[data-theme] #player-root.mini .m-bright-dim { display: none; }
+html.mobile[data-theme] .m-gesture-ind {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 9;
+  width: 46px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  padding: 13px 0 11px;
+  border-radius: 23px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(8, 6, 10, 0.58);
+  color: #fff;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 220ms var(--ease);
+}
+html.mobile[data-theme] .m-gesture-ind.left { left: max(14px, var(--pm-safe-l)); }
+html.mobile[data-theme] .m-gesture-ind.right { right: max(14px, var(--pm-safe-r)); }
+html.mobile[data-theme] .m-gesture-ind.on { opacity: 1; }
+html.mobile[data-theme] #player-root.m-locked .m-gesture-ind,
+html.mobile[data-theme] #player-root.mini .m-gesture-ind { display: none; }
+html.mobile[data-theme] .m-gesture-ind .m-gi-icon { display: grid; place-items: center; }
+html.mobile[data-theme] .m-gesture-ind .m-gi-icon svg { width: 21px; height: 21px; display: block; }
+html.mobile[data-theme] .m-gesture-ind .m-gi-track {
+  position: relative;
+  width: 5px;
+  height: 86px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.28);
+  overflow: hidden;
+}
+html.mobile[data-theme] .m-gesture-ind .m-gi-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 50%;
+  border-radius: 999px;
+  background: #fff;
+}
+html.mobile[data-theme] .m-gesture-ind .m-gi-pct {
+  font-size: 11.5px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+/* ---- toast ----
+   Loading spinner + stage text are desktop's exactly
+   (styles.css .player-spinner / .player-stage): no mobile
+   override restyles the animation or the loading state. */
+html.mobile[data-theme] .p-toast {
+  bottom: 104px;
+  max-width: calc(100vw - 32px);
+  white-space: normal;
+  text-align: center;
+  border-radius: 12px;
+}
+html.mobile[data-theme] .p-toast.aspect { bottom: 104px; }
+html.mobile[data-theme] #player-root:fullscreen .p-toast { bottom: calc(108px + var(--pm-safe-b)); }
+
+/* ---- stream error, bare minimum (Shihab 2026-12-23) ----
+   No card, no icon, no body text, no Back button. One short line
+   centred on a dim player + two pill buttons: Retry / Servers.
+   Back stays on the player chrome back button. */
+html.mobile[data-theme] .player-overlay { padding: 12px 20px; background: rgba(0, 0, 0, 0.62); }
+html.mobile[data-theme] .err-card {
+  width: auto; max-width: 100%; max-height: 100%; overflow: visible;
+  padding: 0; background: transparent; border: 0; border-radius: 0;
+  box-shadow: none; animation: none; text-align: center;
+}
+html.mobile[data-theme] .err-icon,
+html.mobile[data-theme] #playerError .err-body,
+html.mobile[data-theme] #btnBackToList { display: none; }
+html.mobile[data-theme] #playerError .err-title {
+  font-size: 15px; font-weight: 650; line-height: 1.35; color: #fff;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
+}
+html.mobile[data-theme] .err-actions {
+  margin-top: 14px; gap: 8px; align-items: center; justify-content: center; flex-wrap: nowrap;
+}
+html.mobile[data-theme] #playerError .err-actions .btn {
+  flex: 0 0 auto; height: 40px; min-height: 40px; padding: 0 22px;
+  border-radius: 999px; font-size: 13.5px; font-weight: 650; line-height: 1;
+  background: rgba(255, 255, 255, 0.14); color: #fff; border: 0;
+}
+html.mobile[data-theme] #playerError .err-actions .btn.primary {
+  flex: 0 0 auto; background: #fff; color: #16141a;
+}
+html.mobile[data-theme] #player-root:has(#playerError:not(.hidden)) .m-lock-btn { opacity: 0; pointer-events: none; }
+
+/* ==========================================================================
+   SETTINGS SHEET — portrait bottom sheet, landscape side panel.
+   Server / Quality / Speed / Buffer / Aspect (Server row is forced
+   on in mobile by player.js). Opaque, centred column, no blur.
+   ========================================================================== */
+
+html.mobile[data-theme] #player-root:has(#pSheet:not(.hidden)) #pSheetBackdrop {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  background: rgba(4, 3, 6, 0.5);
+}
+html.mobile[data-theme] .p-menu {
+  --pm-u: 7px;
+  position: fixed;
+  left: 50%;
+  right: auto;
+  top: auto;
+  bottom: 0;
+  z-index: 9;
+  width: min(560px, 100vw);
+  max-width: 100vw;
+  max-height: min(80dvh, 680px);
+  transform: translateX(-50%);
+  border: 0;
+  border-top: 1px solid var(--line-2);
+  border-radius: 12px 12px 0 0;
+  padding: 8px 20px var(--pm-sheet-pad-b);
+  background: var(--card);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  animation: pm-sheet-up 240ms var(--ease);
+  overscroll-behavior: contain;
+}
+@keyframes pm-sheet-up {
+  from { transform: translate(-50%, 32px); opacity: 0.4; }
+  to { transform: translate(-50%, 0); opacity: 1; }
+}
+html.mobile[data-theme] #player-root.watch-page:not(:fullscreen) .p-menu,
+html.mobile[data-theme] #player-root:fullscreen .p-menu {
+  top: auto;
+  max-height: min(80dvh, 680px);
+}
+html.mobile[data-theme] #player-root:fullscreen .p-menu {
+  --pm-sheet-pad-b: calc(18px + var(--pm-safe-b));
+}
+/* Grab handle */
+html.mobile[data-theme] .p-menu::before {
+  content: "";
+  display: block;
+  width: 40px;
+  height: 4px;
+  margin: 4px auto 6px;
+  border-radius: 999px;
+  background: var(--ov-3, rgba(127, 127, 127, 0.4));
+}
+html.mobile[data-theme] .pm-head {
+  padding: 8px 0 12px;
+  font-size: 17px;
+  font-weight: 800;
+  background: var(--card);
+}
+html.mobile[data-theme] .pm-close {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--ov-1);
+}
+html.mobile[data-theme] .pm-close svg { width: 16px; height: 16px; }
+html.mobile[data-theme] .pm-group { padding-bottom: 6px; }
+html.mobile[data-theme] .pm-field {
+  min-height: 56px;
+  margin-bottom: 0;
+  padding: 7px 0;
+  gap: 14px;
+  border-top: 1px solid var(--line);
+}
+html.mobile[data-theme] .pm-group .pm-field:first-child { border-top: 0; }
+html.mobile[data-theme] .pm-field-label {
+  flex: 0 0 auto;
+  min-width: 86px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+html.mobile[data-theme] .pm-select { flex: 1; max-width: 62%; margin-left: auto; }
+html.mobile[data-theme] .pm-lang-btn {
+  min-height: 46px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 14px;
+  background: var(--ov-1);
+  border-color: transparent;
+}
+html.mobile[data-theme] .pm-lang-name { text-align: right; }
+html.mobile[data-theme] .pm-field .pm-chips {
+  flex: 1;
+  max-width: 62%;
+  margin-left: auto;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--ov-1);
+  border-color: transparent;
+}
+html.mobile[data-theme] .pm-field .pm-chip {
+  min-height: 40px;
+  padding: 9px 4px;
+  border-radius: 9px;
+  font-size: 13px;
+}
+html.mobile[data-theme] .pm-helper { font-size: 12.5px; padding: 2px 0 8px; }
+/* Dropdown option list: in-flow expansion inside the sheet is
+   easier on touch than the desktop overlay box. */
+html.mobile[data-theme] .pm-lang-menu,
+html.mobile[data-theme] .pm-select-menu {
+  position: static;
+  width: auto;
+  max-height: 264px;
+  margin-top: 8px;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--bg-2);
+  box-shadow: none;
+}
+html.mobile[data-theme] .pm-row {
+  min-height: 50px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 14.5px;
+}
+html.mobile[data-theme] .pm-row-name .opt-desc { font-size: 12px; }
+/* No hardware keyboard on the phone: shortcuts group is dead UI. */
+html.mobile[data-theme] .pm-group[data-group="keys"] .pm-more,
+html.mobile[data-theme] .pm-group[data-group="keys"] .pm-keys { display: none; }
+html.mobile[data-theme] .pm-diag { padding-top: 10px; }
+
+/* Landscape (fullscreen viewing): right-hand panel, design
+   fullscreen-settings. Content column stays centred in it. */
+@media (orientation: landscape) {
+  html.mobile[data-theme] .p-menu {
+    left: auto;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    width: min(420px, 52vw);
+    max-height: none;
+    transform: none;
+    border-top: 0;
+    border-left: 1px solid var(--line-2);
+    border-radius: 0;
+    padding:
+      calc(14px + var(--pm-safe-t))
+      max(20px, var(--pm-safe-r))
+      calc(18px + var(--pm-safe-b))
+      20px;
+    animation: pm-sheet-side 240ms var(--ease);
+  }
+  html.mobile[data-theme] #player-root.watch-page:not(:fullscreen) .p-menu,
+  html.mobile[data-theme] #player-root:fullscreen .p-menu { max-height: none; }
+  html.mobile[data-theme] .p-menu::before { display: none; }
+}
+@keyframes pm-sheet-side {
+  from { transform: translateX(32px); opacity: 0.4; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+/* ==========================================================================
+   MINI PLAYER — clean floating box above the bottom nav.
+   Play/pause + title + expand + close only; no seekbar/chrome
+   (existing mini rules hide those). Drag clamping in player.js
+   reserves the nav height on mobile.
+   ========================================================================== */
+
+html.mobile[data-theme] #player-root.mini,
+html.mobile[data-theme] #player-root.watch-page.mini {
+  position: fixed;
+  inset: auto 12px calc(var(--pm-nav-h) + 12px) auto;
+  width: min(320px, calc(100vw - 24px));
+  height: auto;
+  aspect-ratio: 16 / 9;
+  z-index: 145;
+  /* Lag fix (Shihab 2026-12-25): the big soft shadow + 14px
+     rounded clip repainted around the moving video every
+     frame on a low-end WebView. Smaller shadow, Option B
+     10px radius, own compositor layer. */
+  border-radius: 10px;
+  border: 1px solid var(--line-2);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  touch-action: none;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+html.mobile[data-theme] #player-root.mini.dragging { will-change: transform; }
+html.mobile[data-theme] #player-root.mini #video { transition: none; }
+html.mobile[data-theme] .p-mini-bar {
+  gap: 2px;
+  padding: 2px 6px;
+  background: linear-gradient(0deg, rgba(6, 4, 8, 0.82), rgba(6, 4, 8, 0.25) 78%, transparent);
+  border-top: 0;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html.mobile[data-theme] .p-mini-bar .pbtn { width: 44px; height: 44px; }
+html.mobile[data-theme] .p-mini-bar .pbtn svg { width: 20px; height: 20px; }
+html.mobile[data-theme] .p-mini-title { font-size: 13px; font-weight: 650; }
+html.mobile[data-theme] .p-mini-close { width: 44px; height: 44px; top: 4px; right: 4px; }
+html.mobile[data-theme] .p-mini-close svg { width: 20px; height: 20px; }
+
+/* ==========================================================================
+   MULTI-VIEW — landscape side-by-side + live strip (design A),
+   portrait stacks. Add-match picker becomes a bottom sheet.
+   JS inline grid templates are overridden with !important here;
+   tile count is read with :has() child counting.
+   ========================================================================== */
+
+html.mobile[data-theme] #multiview {
+  position: fixed;
+  inset: 0;
+  top: 0;
+  z-index: 145;
+  background: var(--bg);
+  padding:
+    var(--pm-safe-t)
+    var(--pm-safe-r)
+    var(--pm-safe-b)
+    var(--pm-safe-l);
+  box-sizing: border-box;
+}
+html.mobile[data-theme] .mv-toolbar {
+  gap: 8px;
+  padding: 10px 14px 8px;
+  background: transparent;
+  border-bottom: 0;
+}
+html.mobile[data-theme] .mv-title { font-size: 19px; font-weight: 800; color: var(--text-strong); }
+html.mobile[data-theme] .mv-tool-btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 10px 14px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  background: var(--ov-1);
+  border: 1px solid transparent;
+  color: var(--text);
+}
+html.mobile[data-theme] #multiviewClose { padding: 10px; }
+html.mobile[data-theme] #multiviewClose svg { width: 16px; height: 16px; }
+html.mobile[data-theme] .mv-add-more svg { width: 15px; height: 15px; }
+
+html.mobile[data-theme] .mv-grid {
+  gap: 12px;
+  padding: 6px 14px 12px;
+  min-height: 0;
+}
+html.mobile[data-theme] .mv-tile {
+  border-radius: 16px;
+  background: #000;
+  outline-offset: -2px;
+}
+html.mobile[data-theme] .mv-tile.focused { outline-color: var(--accent); }
+html.mobile[data-theme] .mv-tile video { object-fit: contain; }
+
+/* Tile chrome: always visible on touch (no hover), transparent
+   gradient, 44px buttons. */
+html.mobile[data-theme] .mv-tile-bar {
+  opacity: 1;
+  gap: 2px;
+  padding: 26px 8px 4px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.68));
+}
+html.mobile[data-theme] .mv-tile-title { font-size: 13.5px; padding-left: 6px; }
+html.mobile[data-theme] .mv-tile-btn { width: 44px; height: 44px; }
+html.mobile[data-theme] .mv-tile-btn svg { width: 19px; height: 19px; }
+html.mobile[data-theme] .mv-tile-btn:active { background: rgba(255, 255, 255, 0.22); }
+html.mobile[data-theme] .mv-chips {
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  gap: 6px;
+  scrollbar-width: none;
+}
+html.mobile[data-theme] .mv-chips::-webkit-scrollbar { display: none; }
+html.mobile[data-theme] .mv-chip.active {
+  background: #fff;
+  color: #000;
+  border-color: transparent;
+  text-shadow: none;
+}
+html.mobile[data-theme] .mv-chip {
+  min-height: 38px;
+  padding: 9px 14px;
+  font-size: 12.5px;
+  background: rgba(6, 4, 8, 0.62);
+}
+
+/* Add-match slot */
+html.mobile[data-theme] .mv-empty-tile {
+  gap: 8px;
+  padding: 18px;
+  border-radius: 16px;
+  border: 1.5px dashed var(--line-2);
+  background: var(--card);
+  color: var(--text-strong);
+  outline: none;
+}
+html.mobile[data-theme] .mv-empty-plus {
+  width: 64px;
+  height: 64px;
+  border: 1.5px solid var(--line-2);
+  background: transparent;
+  color: var(--text);
+}
+html.mobile[data-theme] .mv-empty-plus svg { width: 28px; height: 28px; }
+html.mobile[data-theme] .mv-empty-label { font-size: 17px; font-weight: 750; }
+html.mobile[data-theme] .m-mv-empty-sub {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* Live match strip (built by multiview.js, mobile only) */
+html.mobile[data-theme] .m-mv-strip {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  padding: 2px 14px 14px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+html.mobile[data-theme] .m-mv-strip::-webkit-scrollbar { display: none; }
+html.mobile[data-theme] .m-mv-strip-label {
+  flex: none;
+  align-self: center;
+  max-width: 92px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--text-strong);
+}
+html.mobile[data-theme] .m-mv-strip-card {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  max-width: 320px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+html.mobile[data-theme] .m-mv-strip-card:active { background: var(--raised); }
+html.mobile[data-theme] .m-mv-strip-card:disabled { opacity: 0.55; cursor: default; }
+html.mobile[data-theme] .m-mv-strip-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+html.mobile[data-theme] .m-mv-strip-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text-strong);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html.mobile[data-theme] .m-mv-strip-sub {
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html.mobile[data-theme] .m-mv-strip-plus {
+  flex: none;
+  display: inline-flex;
+  color: var(--pm-live);
+}
+html.mobile[data-theme] .m-mv-strip-plus svg { width: 22px; height: 22px; }
+html.mobile[data-theme] .m-mv-strip-added {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--muted);
+}
+html.mobile[data-theme] .m-mv-strip-added svg { width: 15px; height: 15px; }
+html.mobile[data-theme] .m-mv-strip-empty {
+  align-self: center;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+/* Portrait: tiles stack, page scrolls inside the grid area. */
+@media (orientation: portrait) {
+  html.mobile[data-theme] .mv-grid {
+    grid-template-columns: 1fr !important;
+    grid-template-rows: none !important;
+    grid-auto-rows: auto;
+    overflow-y: auto;
+    align-content: start;
+    overscroll-behavior: contain;
+  }
+  html.mobile[data-theme] .mv-tile {
+    grid-row: auto !important;
+    grid-column: auto !important;
+    aspect-ratio: 16 / 9;
+    min-height: 0;
+  }
+  html.mobile[data-theme] .mv-empty-tile { aspect-ratio: 16 / 9; }
+}
+
+/* Landscape: current tile + add slot side by side; 3-4 slots 2x2.
+   1+1 layout keeps its big tile when there are 3+ slots. */
+@media (orientation: landscape) {
+  html.mobile[data-theme] .mv-grid {
+    grid-template-columns: 1fr 1fr !important;
+    grid-template-rows: 1fr !important;
+  }
+  html.mobile[data-theme] .mv-grid:has(> .mv-tile:nth-child(3)) {
+    grid-template-rows: 1fr 1fr !important;
+  }
+  html.mobile[data-theme] .mv-grid.mv-layout-1p1:has(> .mv-tile:nth-child(3)) {
+    grid-template-columns: 2fr 1fr !important;
+  }
+  html.mobile[data-theme] .mv-grid:not(.mv-layout-1p1) .mv-tile {
+    grid-row: auto !important;
+    grid-column: auto !important;
+  }
+  html.mobile[data-theme] .m-mv-strip { padding-bottom: 10px; }
+  html.mobile[data-theme] .m-mv-strip-card { min-height: 58px; }
+}
+
+/* Add-match picker + exit dialog: bottom sheets on touch. */
+html.mobile[data-theme] .mv-picker,
+html.mobile[data-theme] .mv-exit {
+  align-items: flex-end;
+  padding: 0;
+  background: rgba(4, 3, 6, 0.55);
+}
+html.mobile[data-theme] .mv-picker-card,
+html.mobile[data-theme] .mv-exit-card {
+  width: min(560px, 100vw);
+  max-height: min(82dvh, 720px);
+  margin: 0 auto;
+  border: 0;
+  border-top: 1px solid var(--line-2);
+  border-radius: 12px 12px 0 0;
+  background: var(--card);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  padding-bottom: calc(16px + var(--pm-safe-b));
+  animation: pm-sheet-rise 240ms var(--ease);
+}
+@keyframes pm-sheet-rise {
+  from { transform: translateY(32px); opacity: 0.4; }
+  to { transform: translateY(0); opacity: 1; }
+}
+html.mobile[data-theme] .mv-exit-card { padding: 22px 20px calc(20px + var(--pm-safe-b)); }
+html.mobile[data-theme] .mv-picker-head { padding: 18px 20px 12px; }
+html.mobile[data-theme] .mv-picker-title { font-size: 18px; font-weight: 800; }
+html.mobile[data-theme] .mv-picker-close {
+  width: 44px;
+  height: 44px;
+  background: var(--ov-1);
+}
+html.mobile[data-theme] .mv-picker-list { padding: 8px 12px 16px; }
+html.mobile[data-theme] .mv-picker-row {
+  min-height: 62px;
+  padding: 12px 14px;
+  border-radius: 14px;
+}
+html.mobile[data-theme] .mv-picker-row:active:not(:disabled) { background: var(--raised); }
+html.mobile[data-theme] .mv-picker-row-title { font-size: 15px; }
+html.mobile[data-theme] .mv-picker-row-sub { font-size: 13px; }
+html.mobile[data-theme] .mv-picker-plus {
+  width: 38px;
+  height: 38px;
+  background: var(--ov-1);
+  color: var(--pm-live);
+}
+html.mobile[data-theme] .mv-picker-plus svg { width: 18px; height: 18px; }
+html.mobile[data-theme] .mv-exit-actions { flex-direction: column; gap: 10px; }
+html.mobile[data-theme] .mv-exit-actions .btn {
+  min-height: 50px;
+  width: 100%;
+  border-radius: 14px;
+  font-size: 15px;
+}
+@media (orientation: landscape) {
+  html.mobile[data-theme] .mv-picker,
+  html.mobile[data-theme] .mv-exit { align-items: center; padding: 18px; }
+  html.mobile[data-theme] .mv-picker-card,
+  html.mobile[data-theme] .mv-exit-card {
+    border-radius: 20px;
+    max-height: calc(100dvh - 36px);
+    padding-bottom: 0;
+    animation: none;
+  }
+  html.mobile[data-theme] .mv-exit-card { padding: 22px 20px; }
+  html.mobile[data-theme] .mv-exit-actions { flex-direction: row; }
+  html.mobile[data-theme] .mv-exit-actions .btn { width: auto; flex: 1; }
+}
+
+/* Floating multi-view pill: above the bottom nav (and the mini). */
+html.mobile[data-theme] .mv-pill {
+  right: 12px;
+  bottom: calc(var(--pm-nav-h) + 12px);
+  z-index: 141;
+  padding: 4px 4px 4px 16px;
+}
+html.mobile[data-theme] .mv-pill-main { min-height: 44px; font-size: 14px; }
+html.mobile[data-theme] .mv-pill-clear { width: 44px; height: 44px; }
+html.mobile[data-theme] #player-root.mini:not([hidden]) ~ .mv-pill {
+  bottom: calc(var(--pm-nav-h) + 22px + min(320px, calc(100vw - 24px)) * 9 / 16);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.mobile[data-theme] .p-menu,
+  html.mobile[data-theme] .mv-picker-card,
+  html.mobile[data-theme] .mv-exit-card { animation: none; }
+}
+
+/* ==========================================================================
+   2026-12-23 phone-video fixes (Shihab): native fullscreen,
+   loading position, server cards level with Up next.
+   ========================================================================== */
+
+/* Native fullscreen (MainActivity bridge rotates + immersive):
+   the root itself presents fixed over the whole screen. */
+html.mobile[data-theme] #player-root.m-native-fs {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  border: 0;
+  border-radius: 0;
+  background: #000;
+}
+html.mobile[data-theme] #player-root.m-native-fs .player-sub {
+  padding-top: calc(4px + var(--pm-safe-t));
+}
+html.mobile[data-theme] #player-root.m-native-fs.idle .player-sub,
+html.mobile[data-theme] #player-root.m-native-fs.idle .player-bottom {
+  opacity: 0;
+  pointer-events: none;
+}
+html.mobile[data-theme] #player-root.m-native-fs.idle:not(.clean) .player-sub button.p-back {
+  pointer-events: auto;
+}
+html.mobile[data-theme] #player-root.m-native-fs .p-menu {
+  max-height: none;
+}
+html.mobile[data-theme] #player-root.m-native-fs .p-toast {
+  bottom: calc(108px + var(--pm-safe-b));
+}
+
+/* Loading: Desktop stage texts kept, positioned for the small
+   portrait player — smaller spinner a touch above the middle
+   of the picture (Shihab: halka upore), stage text right under
+   it, clear of the top chrome, seekbar and centre transport. */
+html.mobile[data-theme] .player-spinner {
+  width: 34px;
+  height: 34px;
+  border-width: 3px;
+  top: calc(50% - 14px);
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  margin: 0;
+  transform: translate(-50%, -50%);
+  animation: pm-spin 800ms linear infinite;
+}
+@keyframes pm-spin {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+html.mobile[data-theme] .player-stage {
+  top: calc(50% + 12px);
+  font-size: 12.5px;
+}
+html.mobile[data-theme] #player-root.m-native-fs .player-spinner,
+html.mobile[data-theme] #player-root:fullscreen .player-spinner {
+  width: 40px;
+  height: 40px;
+  top: calc(50% - 16px);
+}
+html.mobile[data-theme] #player-root.m-native-fs .player-stage,
+html.mobile[data-theme] #player-root:fullscreen .player-stage {
+  top: calc(50% + 14px);
+  font-size: 13px;
+}
+
+/* Server cards level with Up next cards: same width (the host
+   was double-padded inside .wp-side, so servers sat narrower),
+   same padding / radius / surface / spacing language. */
+html.mobile[data-theme] .wp-episodes-host {
+  padding: 0;
+}
+html.mobile[data-theme] .wp-ep-panel .eprow {
+  min-height: 88px;
+  padding: 18px 16px;
+  gap: 12px;
+  border-radius: 18px;
+}
+html.mobile[data-theme] .wp-ep-panel .eprow-title {
+  font-size: 17px;
+}
+html.mobile[data-theme] .m-srv-sub {
+  font-size: 13.5px;
+  margin-top: 4px;
+}
+
+/* Instant page switches: no enter cascade on the phone. */
+html.mobile[data-theme] .page-enter,
+html.mobile[data-theme] .arrive,
+html.mobile[data-theme] .arrive-row {
+  animation: none !important;
+}
+
+/* Watch column stretches full width (desktop .wp is
+   align-items:flex-start, which shrink-wrapped the Servers
+   host to its content — narrower than Up next). */
+html.mobile[data-theme] .wp { align-items: stretch; }
+html.mobile[data-theme] .wp-episodes-host { padding: 0 var(--pm-pad); }
+
+/* Simple error overlay must never kill the way out: the shared
+   sheet hides .player-sub/.player-bottom while the error shows
+   and the overlay (z 8) sits over the back button — after a
+   failed play, back and fullscreen were dead (Shihab video).
+   On mobile the back chevron stays visible and tappable above
+   the overlay; the overlay itself only takes touches on its
+   two buttons. */
+html.mobile[data-theme] .player-overlay { pointer-events: none; }
+html.mobile[data-theme] .player-overlay .err-actions { pointer-events: auto; }
+html.mobile[data-theme] #player-root:has(#playerError:not(.hidden)) .player-sub {
+  opacity: 1;
+  pointer-events: none;
+  z-index: 9;
+}
+html.mobile[data-theme] #player-root:has(#playerError:not(.hidden)) .player-title,
+html.mobile[data-theme] #player-root:has(#playerError:not(.hidden)) .player-top-actions {
+  opacity: 0;
+  pointer-events: none;
+}
+html.mobile[data-theme] #player-root:has(#playerError:not(.hidden)) .p-back {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Portrait watch slot is only ~219px tall: the toast sat at
+   bottom:104px, dead centre over the spinner. Keep it low,
+   above the seekbar; fullscreen keeps the raised spot. */
+html.mobile[data-theme] .p-toast,
+html.mobile[data-theme] .p-toast.aspect { bottom: 56px; }
+html.mobile[data-theme] #player-root.m-native-fs .p-toast,
+html.mobile[data-theme] #player-root:fullscreen .p-toast { bottom: calc(108px + var(--pm-safe-b)); }
+/* Stage text centred under the spinner, always. */
+html.mobile[data-theme] .player-stage {
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+}
+
+/* Portrait Watch is clean (Shihab 2026-12-23): no lock/unlock
+   button, no score/minutes bug on the small player — those are
+   fullscreen-only. Escape hatch: if somehow locked while not
+   fullscreen, the unlock button still shows on tap so the user
+   can never be trapped. */
+html.mobile[data-theme] #player-root:not(.m-native-fs):not(:fullscreen) .p-scorebug {
+  display: none !important;
+}
+html.mobile[data-theme] body:not(.player-window-fullscreen) #player-root:not(.m-native-fs):not(:fullscreen):not(.m-locked) .m-lock-btn {
+  display: none !important;
+}
+/* Native fullscreen (.m-native-fs) gets the same treatment as
+   :fullscreen for the fullscreen-only pieces. */
+html.mobile[data-theme] #player-root.m-native-fs .p-scorebug {
+  bottom: calc(74px + var(--pm-safe-b));
+}
+html.mobile[data-theme] #player-root.m-native-fs .m-lock-btn {
+  bottom: var(--pm-safe-b);
+}
+html.mobile[data-theme] #player-root.m-native-fs .quality-badge:not([hidden]) {
+  display: inline-flex !important;
+  right: max(12px, var(--pm-safe-r));
+  bottom: calc(77px + var(--pm-safe-b));
+  z-index: 6;
+  min-height: 32px;
+  padding: 6px 12px 6px 10px;
+  font-size: 12.5px;
+  background: rgba(8, 6, 10, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+html.mobile[data-theme] #player-root.m-native-fs .p-behind {
+  bottom: calc(36px + var(--pm-safe-b));
+}
+
+/* ==========================================================================
+   2026-12-23 bottom chrome redesign (Shihab phone screenshots):
+   the seekbar was a thick full-bleed red bar with a clipped thumb
+   sitting on the video's score graphic, bottom icons crammed into
+   the corner. Concept A proportions instead: inset thin seekbar
+   with -time left / Go Live right, a clear gap, then one aligned
+   42px control row. Portrait: aspect/mini/fullscreen bottom-right,
+   nothing bottom-left (lock is fullscreen-only). Fullscreen:
+   lock bottom-left, aspect/mini/exit bottom-right, quality badge
+   above Go Live, score bug above the seekbar.
+   Geometry (portrait): bottom pad 8 + controls 42 + seek row 28
+   => seek centre 64px off the bottom, controls centre 29px.
+   Fullscreen adds 2px + safe-area. Go Live / badge / bug / lock
+   offsets below are derived from those numbers — keep in sync.
+   ========================================================================== */
+html.mobile[data-theme] .player-bottom {
+  padding: 0 max(14px, var(--pm-safe-r)) 8px max(14px, var(--pm-safe-l));
+}
+html.mobile[data-theme] #player-root:fullscreen .player-bottom,
+html.mobile[data-theme] body.player-window-fullscreen #player-root .player-bottom,
+html.mobile[data-theme] #player-root.m-native-fs .player-bottom {
+  padding:
+    0
+    max(18px, var(--pm-safe-r))
+    calc(10px + var(--pm-safe-b))
+    max(18px, var(--pm-safe-l));
+}
+html.mobile[data-theme] .player-bottom::before {
+  height: 104px;
+  background: linear-gradient(0deg, rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0.28) 55%, transparent);
+}
+
+/* Seek row: no overlap with the control row any more. */
+html.mobile[data-theme] .seek-row,
+html.mobile[data-theme] #player-root:fullscreen .seek-row,
+html.mobile[data-theme] body.player-window-fullscreen #player-root .seek-row,
+html.mobile[data-theme] #player-root.m-native-fs .seek-row {
+  gap: 10px;
+  margin-bottom: 0;
+  min-height: 28px;
+  padding-left: 2px;
+  padding-right: 2px;
+}
+html.mobile[data-theme] .ptime {
+  min-width: 44px;
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  text-shadow: 0 1px 5px rgba(0, 0, 0, 0.75);
+}
+html.mobile[data-theme] #p-time { text-align: left; }
+html.mobile[data-theme] #p-dur { min-width: 44px; text-align: right; }
+/* Behind live: Go Live text owns the right end of the seek row. */
+html.mobile[data-theme] #player-root:has(.p-behind[style*="flex"]) .seek-row {
+  padding-right: 84px;
+}
+html.mobile[data-theme] .seek-track { height: 28px; margin: 0 7px; }
+html.mobile[data-theme] .seek-track::before {
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.32);
+}
+html.mobile[data-theme] .seek-buffer {
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.55);
+}
+html.mobile[data-theme] .seek-fill {
+  height: 3px;
+  border-radius: 999px;
+  background: var(--pm-live);
+}
+html.mobile[data-theme] .seek-track:hover::before,
+html.mobile[data-theme] .seek-track.drag::before,
+html.mobile[data-theme] .seek-track:hover .seek-buffer,
+html.mobile[data-theme] .seek-track:hover .seek-fill,
+html.mobile[data-theme] .seek-track.drag .seek-buffer,
+html.mobile[data-theme] .seek-track.drag .seek-fill { height: 4px; }
+html.mobile[data-theme] .seek-thumb {
+  width: 13px;
+  height: 13px;
+  margin-left: -6.5px;
+  background: #fff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
+  transform: scale(1);
+}
+html.mobile[data-theme] .seek-track.drag .seek-thumb { transform: scale(1.25); }
+
+/* Control row: one aligned row, icons evenly spaced. Portrait
+   reserves no lock slot (lock hidden there); fullscreen does. */
+html.mobile[data-theme] .controls {
+  gap: 6px;
+  min-height: 42px;
+  padding-left: 0;
+  align-items: center;
+}
+html.mobile[data-theme] #player-root:fullscreen .controls,
+html.mobile[data-theme] body.player-window-fullscreen #player-root .controls,
+html.mobile[data-theme] #player-root.m-native-fs .controls {
+  padding-left: 48px;
+}
+html.mobile[data-theme] #player-root .controls .pbtn {
+  width: 42px;
+  height: 42px;
+  min-width: 42px;
+  min-height: 42px;
+  border-radius: 50%;
+}
+html.mobile[data-theme] .controls .pbtn svg {
+  width: 20px;
+  height: 20px;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.65));
+}
+
+/* Lock aligned with the fullscreen control row. */
+html.mobile[data-theme] .m-lock-btn {
+  left: max(14px, var(--pm-safe-l));
+  bottom: 8px;
+  width: 42px;
+  height: 42px;
+  min-width: 42px;
+  min-height: 42px;
+}
+html.mobile[data-theme] #player-root:fullscreen .m-lock-btn,
+html.mobile[data-theme] body.player-window-fullscreen #player-root .m-lock-btn,
+html.mobile[data-theme] #player-root.m-native-fs .m-lock-btn {
+  left: max(18px, var(--pm-safe-l));
+  bottom: calc(10px + var(--pm-safe-b));
+}
+
+/* Go Live centred on the seek row; quality badge above it with a
+   clear gap; score bug above the seekbar (fullscreen only). */
+html.mobile[data-theme] .p-behind {
+  right: max(16px, var(--pm-safe-r));
+  bottom: 48px;
+}
+html.mobile[data-theme] #player-root:fullscreen .p-behind,
+html.mobile[data-theme] body.player-window-fullscreen #player-root .p-behind,
+html.mobile[data-theme] #player-root.m-native-fs .p-behind {
+  right: max(20px, var(--pm-safe-r));
+  bottom: calc(50px + var(--pm-safe-b));
+}
+html.mobile[data-theme] #player-root:fullscreen .quality-badge:not([hidden]),
+html.mobile[data-theme] body.player-window-fullscreen #player-root .quality-badge:not([hidden]),
+html.mobile[data-theme] #player-root.m-native-fs .quality-badge:not([hidden]) {
+  right: max(20px, var(--pm-safe-r));
+  bottom: calc(90px + var(--pm-safe-b));
+}
+html.mobile[data-theme] #player-root:fullscreen .p-scorebug,
+html.mobile[data-theme] body.player-window-fullscreen #player-root .p-scorebug,
+html.mobile[data-theme] #player-root.m-native-fs .p-scorebug {
+  left: max(18px, var(--pm-safe-l));
+  bottom: calc(92px + var(--pm-safe-b));
+}
+
+/* Fullscreen settings sheet (Shihab 2026-12-23): it opened as a
+   cropped half-screen panel with the header off-screen. Now a
+   proper full-height right sheet in landscape/native fullscreen:
+   narrower, header sticky with close always visible, body
+   scrolls, fields fit the sheet width. */
+@media (orientation: landscape) {
+  html.mobile[data-theme] .p-menu {
+    width: min(380px, 46vw);
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow-y: auto;
+    padding:
+      calc(10px + var(--pm-safe-t))
+      max(18px, var(--pm-safe-r))
+      calc(16px + var(--pm-safe-b))
+      18px;
+  }
+}
+html.mobile[data-theme] #player-root.m-native-fs .p-menu,
+html.mobile[data-theme] #player-root:fullscreen .p-menu {
+  width: min(380px, 46vw);
+  height: 100dvh;
+  max-height: 100dvh;
+  left: auto;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  transform: none;
+  border-radius: 0;
+  border-top: 0;
+  border-left: 1px solid var(--line-2);
+  overflow-y: auto;
+  animation: pm-sheet-side 240ms var(--ease);
+}
+html.mobile[data-theme] #player-root.m-native-fs .p-menu::before,
+html.mobile[data-theme] #player-root:fullscreen .p-menu::before { display: none; }
+html.mobile[data-theme] .pm-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+html.mobile[data-theme] .pm-field { min-height: 52px; }
+html.mobile[data-theme] .pm-field-label { min-width: 76px; font-size: 14.5px; }
+html.mobile[data-theme] .pm-select,
+html.mobile[data-theme] .pm-field .pm-chips { max-width: 66%; }
+
+/* Settings sheet header (Shihab 2026-12-23): fixed at the sheet
+   top with no strip above it for rows to peek through (the old
+   container padding showed the Server row above "Playback
+   settings" once scrolled), hides while scrolling down the
+   list, returns on scroll up / at the top (player.js toggles
+   .pm-head-hide). Chrome fade is faster on phone so tap
+   hide/show feels instant. */
+html.mobile[data-theme] .p-menu { padding-top: 0; }
+html.mobile[data-theme] .pm-head {
+  position: sticky; top: 0; z-index: 3;
+  margin: 0 -20px; padding: 14px 20px 12px;
+  background: var(--card);
+  transition: transform 160ms var(--ease), opacity 160ms var(--ease);
+}
+html.mobile[data-theme] .pm-head.pm-head-hide {
+  transform: translateY(-110%); opacity: 0; pointer-events: none;
+}
+@media (orientation: landscape) {
+  html.mobile[data-theme] .p-menu {
+    padding-top: 0;
+  }
+  html.mobile[data-theme] .pm-head {
+    margin: 0 -18px;
+    padding: calc(12px + var(--pm-safe-t)) 18px 12px;
+  }
+}
+html.mobile[data-theme] .player-sub,
+html.mobile[data-theme] .player-bottom,
+html.mobile[data-theme] .p-scorebug,
+html.mobile[data-theme] .p-behind,
+html.mobile[data-theme] .player-bottom::before {
+  transition-duration: 130ms;
+}
+
+/* Seek row = Concept mock exactly (Shihab 2026-12-23): count
+   left, seekbar inset between, Go Live right — always, live
+   edge included. The row reserves the Go Live slot permanently
+   so the track never runs under it or to the screen edge. */
+html.mobile[data-theme] #player-root:has(.p-behind[style*="flex"]) .seek-row {
+  padding-right: 86px;
+}
+html.mobile[data-theme] #p-time { min-width: 46px; }
+html.mobile[data-theme] #player-root:has(#p-live:not([hidden])) #p-dur { display: none; }
+html.mobile[data-theme] .p-behind button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+html.mobile[data-theme] .p-behind button::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #2f7bff;
+  box-shadow: 0 0 6px rgba(47, 123, 255, 0.9);
+  flex: 0 0 auto;
+}
+html.mobile[data-theme] .p-behind.at-live button { opacity: 0.45; }
+html.mobile[data-theme] .p-behind.at-live button::before { box-shadow: none; }
+
+/* ==========================================================================
+   Portrait player simplified (Shihab 2026-12-23 ~16:57): top row
+   is back (left) + blue LIVE beside settings (right) only — no
+   title/league text, no multi-view. No seekbar row in portrait
+   (count + Go Live are fullscreen-only). Bottom row: match
+   time + score bar bottom-left (as before), mini + fullscreen
+   bottom-right only — no aspect button (aspect stays in the
+   settings sheet and fullscreen). Centre play/skip unchanged.
+   Fullscreen (native / :fullscreen / window) is untouched.
+   ========================================================================== */
+html.mobile[data-theme] body:not(.player-window-fullscreen) #player-root:not(.m-native-fs):not(:fullscreen):not(.mini) .player-title,
+html.mobile[data-theme] body:not(.player-window-fullscreen) #player-root:not(.m-native-fs):not(:fullscreen):not(.mini) #p-multiview,
+html.mobile[data-theme] body:not(.player-window-fullscreen) #player-root:not(.m-native-fs):not(:fullscreen):not(.mini) .seek-row,
+html.mobile[data-theme] body:not(.player-window-fullscreen) #player-root:not(.m-native-fs):not(:fullscreen):not(.mini) .p-behind,
+html.mobile[data-theme] body:not(.player-window-fullscreen) #player-root:not(.m-native-fs):not(:fullscreen):not(.mini) #p-aspect {
+  display: none !important;
+}
+/* Title gone: push LIVE + gear to the right edge. */
+html.mobile[data-theme] body:not(.player-window-fullscreen) #player-root:not(.m-native-fs):not(:fullscreen):not(.mini) .player-top-actions {
+  margin-left: auto;
+}
+/* Score bar back in portrait, bottom-left aligned with the
+   mini/fullscreen row (controls: 8px pad + 42px row; the bar
+   is ~32px tall, so bottom 13px centres it on the row). Only
+   when player.js has score data (not [hidden]). */
+html.mobile[data-theme] body:not(.player-window-fullscreen) #player-root:not(.m-native-fs):not(:fullscreen):not(.mini) .p-scorebug:not([hidden]) {
+  display: inline-flex !important;
+  left: max(14px, var(--pm-safe-l));
+  bottom: 13px;
+}
+
+/* Option B corners (Shihab 2026-12-23): watch/player boxes chapna
+   10px, sheets 12px top. Player round buttons/badges stay round. */
+html.mobile[data-theme] .wp-rec,
+html.mobile[data-theme] .wp-ep-panel .eprow,
+html.mobile[data-theme] .mv-tile,
+html.mobile[data-theme] .mv-empty-tile,
+html.mobile[data-theme] .mv-picker-row,
+html.mobile[data-theme] .mv-exit-actions .btn,
+html.mobile[data-theme] .wp-chip,
+html.mobile[data-theme] .wp-ep-panel .an-search,
+html.mobile[data-theme] .wp-ep-panel .an-icon-btn {
+  border-radius: 10px;
+}
+
+/* Idle score bug must not eat taps (Shihab 2026-12-23). */
+html.mobile[data-theme] #player-root.idle .p-scorebug { pointer-events: none; }
+
+/* PiP lag (Shihab 2026-12-26): the hidden page behind the PiP
+   window must not keep animating/compositing — video alone. */
+html.mobile body.pip-mode *:not(video) {
+  animation: none !important;
+  transition: none !important;
+}

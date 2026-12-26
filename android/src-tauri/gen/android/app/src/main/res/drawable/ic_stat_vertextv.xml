@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Vertex Play notification, V 78% (Option C) small icon: white split-V silhouette
+     with the play triangle cut out (alpha-only, system-tinted). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M7.3,7.5 L10.5,7.5 L12.0,12.4 L13.5,7.5 L16.7,7.5 L12.0,16.5 Z M13.7,10.2 L13.7,12.7 L15.7,11.4 Z" />
+</vector>

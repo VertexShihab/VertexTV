@@ -1,0 +1,1181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VertexTV</title>
+<link rel="preconnect" href="https://api.sofascore1.com" crossorigin>
+<link rel="preconnect" href="https://img.sofascore.com" crossorigin>
+<link rel="icon" type="image/svg+xml" href="assets/logo-dark.svg?v=vp2">
+<!-- Theme boot (AniFam theme.js): the preference (auto/dark/light,
+     default auto for new installs; a stored dark/light choice is
+     kept) resolves to data-theme before first paint. -->
+<script>window.__vertexTiming={boot:performance.now()}; try { var t = localStorage.getItem('vertex.theme'); if (t === null) { t = localStorage.getItem('krira.theme'); if (t !== null) localStorage.setItem('vertex.theme', t); } if (t !== 'auto' && t !== 'dark' && t !== 'light') t = 'auto'; document.documentElement.dataset.themePref = t; document.documentElement.dataset.theme = t === 'auto' ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : t; } catch (e) { document.documentElement.dataset.theme = 'dark'; }</script>
+<!-- Critical first-paint background (matches --bg per theme in
+     styles.css): the canvas paints the saved theme's colour even
+     before styles.css arrives, so first open never flashes the
+     webview's default white. Keep in sync with --bg. -->
+<style>html { background: #0c0a0e; } html[data-theme="light"] { background: #f6f4f8; }</style>
+<style>
+/* Critical boot skeleton (resume fix 2026-12-23): self-contained
+   copy of the .m-boot geometry so the main layout paints on the
+   FIRST frame after process recreate, before the external sheets
+   (350KB) arrive. mobile.css carries the same rules with vars. */
+.m-boot{display:none}
+html.mobile .m-boot{position:fixed;inset:0;z-index:390;display:flex;flex-direction:column;background:#0c0a0e;padding:env(safe-area-inset-top,0px) 14px 0;font-family:system-ui,sans-serif;overflow:hidden;touch-action:none;overscroll-behavior:none}
+html.mobile.m-booting,html.mobile.m-booting body{overflow:hidden;overscroll-behavior:none}
+html.mobile[data-theme="light"] .m-boot{background:#f6f4f8}
+html.mobile .m-boot-head{height:56px;flex:none;display:flex;align-items:center;gap:9px}
+html.mobile .m-boot-logo{width:32px;height:32px;border-radius:9px;flex:none;background:url("assets/logo-dark.svg?v=vp2") center/cover no-repeat}
+html.mobile[data-theme="light"] .m-boot-logo{background-image:url("assets/logo.svg?v=vp2")}
+html.mobile .m-boot-name{flex:none;font-size:18px;font-weight:800;color:#f2eef5}
+html.mobile[data-theme="light"] .m-boot-name{color:#1c1820}
+html.mobile .m-boot-name span{color:#ff3048}
+html.mobile .m-boot-ico{width:44px;height:44px;border-radius:50%;flex:none;background:rgba(255,255,255,.08)}
+html.mobile .m-boot-flex{flex:1}
+html.mobile .m-boot-srcbox{flex:none;width:104px;height:40px;border-radius:10px;background:rgba(255,255,255,.06)}
+html.mobile .m-boot-chips{display:flex;gap:8px;padding:14px 0 10px;flex:none;overflow:hidden}
+html.mobile .m-boot-chip{flex:none;width:104px;height:44px;border-radius:10px;background:rgba(255,255,255,.06)}
+html.mobile .m-boot-chips.sports{padding:14px 0 12px}
+html.mobile .m-boot-chip.sport{width:96px}
+html.mobile .m-boot-featured{flex:none;height:248px;min-height:248px;margin-top:2px;border-radius:10px;background:rgba(255,255,255,.05);padding:18px;display:flex;flex-direction:column;gap:12px}
+html.mobile .m-boot-line{display:block;height:14px;border-radius:7px;background:rgba(255,255,255,.09)}
+html.mobile .m-boot-line.w40{width:40%}html.mobile .m-boot-line.w55{width:55%}html.mobile .m-boot-line.w80{width:80%}
+html.mobile .m-boot-line.big{height:26px;border-radius:10px}
+html.mobile .m-boot-btn{margin-top:auto;height:52px;border-radius:10px;background:#ff3048;opacity:.55}
+html.mobile .m-boot-counts{flex:none;height:20px;margin:12px 2px 4px;width:55%;border-radius:6px;background:rgba(255,255,255,.08)}
+html.mobile .m-boot-row{flex:none;height:118px;margin-top:12px;border-radius:10px;background:rgba(255,255,255,.05)}
+html.mobile .m-boot-nav{position:absolute;left:0;right:0;bottom:0;height:64px;padding-bottom:env(safe-area-inset-bottom,0px);display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:#0c0a0e}
+html.mobile[data-theme="light"] .m-boot-nav{background:#f6f4f8}
+html.mobile .m-boot-nav span{width:23px;height:23px;margin:auto;border-radius:7px;background:rgba(255,255,255,.1)}
+</style>
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="anifam-shell.css">
+<link rel="stylesheet" href="watch.css">
+<!-- AniFam final slice (3B): motion, feedback, hover, gamepad -->
+<link rel="stylesheet" href="anifam-final.css">
+<!-- Mobile shell (Android): html.mobile is set before first paint
+     when the native layer injected window.__VERTEX_ANDROID__, or
+     with ?mobile=1 for dev/screenshots. mobile.css keys on it and
+     loads last so it overrides the desktop sheets; on desktop
+     neither class is set and nothing changes. -->
+<script>try { if (window.__VERTEX_ANDROID__ === true || new URLSearchParams(location.search).get('mobile') === '1') { document.documentElement.classList.add('mobile'); document.documentElement.classList.add('m-booting'); if (!localStorage.getItem('vertex.source')) localStorage.setItem('vertex.source', 'playz'); } } catch (e) {}</script>
+<script>
+/* Startup speed (Shihab 2026-12-26: source apps open instant,
+   ours late): start the saved source's events fetch NOW, in
+   parallel with CSS/JS parse, instead of after ~1.2 MB of
+   deferred scripts run. app.js loadEvents consumes this promise
+   once; a source switch or forced refresh ignores it. */
+try {
+  var __earlySrc = localStorage.getItem('vertex.source') || 'playz';
+  if (window.__TAURI__ && window.__TAURI__.core
+      && ['crexify','maxliv','playz','meda','livxow'].indexOf(__earlySrc) >= 0) {
+    window.__vertexEarlyEvents = {
+      source: __earlySrc,
+      promise: window.__TAURI__.core.invoke('get_live_events',
+        { force: false, source: __earlySrc }),
+    };
+    window.__vertexEarlyEvents.promise.catch(function () {});
+  }
+} catch (e) { /* app.js falls back to its own invoke */ }
+/* Non-critical scripts (multi-view, updater, AniFam-final
+   effects: ~143 KB parse) load at idle after first paint/home
+   cache, not on the startup critical path. On-demand callers
+   (addToMultiView, update check) load theirs immediately. */
+window.__loadScriptOnce = (function () {
+  var pending = {};
+  return function (src) {
+    if (!pending[src]) {
+      pending[src] = new Promise(function (resolve, reject) {
+        var el = document.createElement('script');
+        el.src = src; el.async = true;
+        el.onload = resolve;
+        el.onerror = function () { delete pending[src]; reject(new Error(src)); };
+        document.head.appendChild(el);
+      });
+    }
+    return pending[src];
+  };
+})();
+(function () {
+  var lazy = function () {
+    window.__loadScriptOnce('anifam-final.js').catch(function () {});
+    window.__loadScriptOnce('multiview.js').catch(function () {});
+    window.__loadScriptOnce('updater.js').then(function () {
+      try { if (window.Updater) window.Updater.init(); } catch (e) {}
+    }).catch(function () {});
+  };
+  if ('requestIdleCallback' in window) requestIdleCallback(lazy, { timeout: 3000 });
+  else setTimeout(lazy, 1500);
+})();
+</script>
+<link rel="stylesheet" href="mobile.css">
+<!-- Mobile player layer: after mobile.css so player chrome rules
+     win; every rule is html.mobile-scoped, desktop untouched. -->
+<link rel="stylesheet" href="player-mobile.css">
+<!-- Vendor lazy loader: window.__loadVendor(kind) with kind
+     'hls' | 'dash' | 'mpegts' returns a Promise for the engine
+     global (Hls / dashjs / mpegts), loading the vendor script on
+     demand only when the global is missing, and idle-preloads only
+     hls after first paint (the common engine; dash/mpegts load on
+     demand so their parse cost never taxes startup). No vendor
+     <script> tags in the head:
+     player.js and multiview.js load engines through this loader. -->
+<script>
+window.__loadVendor = (function () {
+  var SRC = { hls: 'vendor/hls.min.js', dash: 'vendor/dash.all.min.js', mpegts: 'vendor/mpegts.min.js' };
+  var GLOBAL = { hls: 'Hls', dash: 'dashjs', mpegts: 'mpegts' };
+  var pending = {};
+  function load(kind) {
+    if (!SRC[kind]) return Promise.reject(new Error('unknown vendor: ' + kind));
+    if (window[GLOBAL[kind]]) return Promise.resolve(window[GLOBAL[kind]]);
+    if (pending[kind]) return pending[kind];
+    pending[kind] = new Promise(function (resolve, reject) {
+      var el = document.createElement('script');
+      el.src = SRC[kind];
+      el.async = true;
+      el.onload = function () { resolve(window[GLOBAL[kind]]); };
+      el.onerror = function () { delete pending[kind]; reject(new Error('could not load ' + SRC[kind])); };
+      document.head.appendChild(el);
+    });
+    return pending[kind];
+  }
+  function preload() {
+    load('hls').catch(function () {});
+    // Mobile live events are often DASH: preload it too (idle,
+    // after hls) so first play never waits on a 1 MB parse.
+    if (document.documentElement.classList.contains('mobile')) {
+      setTimeout(function () { load('dash').catch(function () {}); }, 8000);
+    }
+  }
+  if ('requestIdleCallback' in window) requestIdleCallback(preload, { timeout: 4000 });
+  else setTimeout(preload, 1500);
+  return load;
+})();
+</script>
+</head>
+<body>
+<!-- Sidebar collapse boot: apply the saved rail state before first
+     paint (same pattern as the theme boot in <head>). -->
+<script>try { if (localStorage.getItem('vertex.sidebarCollapsed') === '1') document.body.classList.add('sidebar-collapsed'); if (localStorage.getItem('vertex.reduce-motion') === '1') document.body.classList.add('reduce-motion'); } catch (e) {}</script>
+<!-- Mobile boot layout (Android, Shihab 2026-12-23): static markup
+     so the FIRST frame after the logo is already the main layout —
+     header, source chips, featured placeholder, match rows, bottom
+     nav — instead of a different layout that swaps once the source
+     loads. mobile.js removes it the moment the real chrome is built
+     (same geometry, so the swap is invisible); the real home
+     skeleton underneath carries on until data arrives. Desktop
+     never shows it (mobile.css keys on html.mobile). -->
+<div class="m-boot" aria-hidden="true">
+  <div class="m-boot-head"><span class="m-boot-logo"></span><span class="m-boot-name">Vertex<span>TV</span></span><span class="m-boot-flex"></span><span class="m-boot-srcbox"></span><span class="m-boot-ico"></span></div>
+  <div class="m-boot-chips sports"><span class="m-boot-chip sport on"></span><span class="m-boot-chip sport"></span><span class="m-boot-chip sport"></span><span class="m-boot-chip sport"></span></div>
+  <div class="m-boot-featured"><span class="m-boot-line w40"></span><span class="m-boot-line w80 big"></span><span class="m-boot-line w55"></span><span class="m-boot-btn"></span></div>
+  <div class="m-boot-counts"></div>
+  <div class="m-boot-row"></div><div class="m-boot-row"></div>
+  <div class="m-boot-nav"><span></span><span></span><span></span><span></span></div>
+</div>
+<!-- AniFam shell title bar (ported 2026-12-22): integrated glass bar over the main column; brand lives in the sidebar like AniFam. -->
+<!-- Title bar design B (user pick 2026-12-08): glass bar, search
+     pill centred in the bar, sidebar icon + logo + name on
+     the left, back / forward / refresh in the bar above the
+     All sports chips (user correction 2026-12-09), then theme
+     + window controls. Drag stays
+     JS-only (app.js pointerdown, move > 4px); every interactive
+     child carries data-tauri-drag-region="false" so neither the
+     native drag region nor the JS drag handler can eat its clicks
+     (AniFam lesson). Empty glass area drags / double-click
+     maximises. Player mode trims this same bar to 40px and hides
+     nav + search + theme (brand + window controls only). -->
+<header id="topbar" data-tauri-drag-region="deep">
+    <button id="btnSidebarToggle" class="tb-btn" type="button" title="Menu (Ctrl+B)" aria-label="Menu" aria-expanded="true" data-tauri-drag-region="false">
+      <svg viewBox="0 0 16 12" width="14" height="10" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><line x1="0" y1="1" x2="16" y2="1"/><line x1="0" y1="6" x2="16" y2="6"/><line x1="0" y1="11" x2="16" y2="11"/></svg>
+    </button>
+    <div class="tb-brand">
+      <span class="brand-mark" aria-hidden="true"><img class="brand-logo brand-logo-light" src="assets/logo.svg?v=vp2" width="27" height="27" alt="" draggable="false"><img class="brand-logo brand-logo-dark" src="assets/logo-dark.svg?v=vp2" width="27" height="27" alt="" draggable="false"></span>
+      <span class="brand-name">Vertex<span class="brand-tv">TV</span></span>
+    </div>
+    <!-- Back / forward / refresh (AniFam .nav-arrows: 34px round
+         icon buttons, 18px glyphs). -->
+    <div class="tb-nav nav-arrows">
+      <button id="btnBack" class="tb-btn icon-btn" type="button" title="Back (Alt+Left)" aria-label="Back" disabled data-tauri-drag-region="false">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 5.5-7 6.5 7 6.5"/></svg>
+      </button>
+      <button id="btnForward" class="tb-btn icon-btn" type="button" title="Forward (Alt+Right)" aria-label="Forward" disabled data-tauri-drag-region="false">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 5.5 7 6.5-7 6.5"/></svg>
+      </button>
+      <button id="btnRefresh" class="tb-btn icon-btn" type="button" title="Refresh feeds (Ctrl+R)" aria-label="Refresh feeds" data-tauri-drag-region="false">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3.5V8h-4.5"/></svg>
+      </button>
+    </div>
+    <!-- Expanding search (AniFam #searchform): icon-only 34px circle
+         until opened, then a 300px pill; grouped VertexTV results +
+         recent searches hang below it. Whole form is no-drag. -->
+    <form id="searchform" class="tb-search-form" autocomplete="off" data-tauri-drag-region="false">
+      <button id="searchToggle" class="icon-btn search-toggle" type="button" title="Search (Ctrl+K)" aria-label="Search" aria-expanded="false" data-tauri-drag-region="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.2"/><path d="m16 16 4.5 4.5"/></svg></button>
+      <input id="globalSearchInput" type="search" placeholder="Search matches, channels…" autocomplete="off" aria-label="Search matches, channels, highlights and playlists" aria-expanded="false" data-tauri-drag-region="false">
+      <button id="searchClose" class="search-close" type="button" title="Close search (Esc)" aria-label="Close search" data-tauri-drag-region="false"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      <div id="globalSearchResults" class="tb-search-results hidden" role="listbox" aria-label="Search results" data-tauri-drag-region="false"></div>
+    </form>
+    <span class="topbar-flex tb-spacer" aria-hidden="true"></span>
+    <span id="netChip" class="net" hidden>Offline</span>
+    <!-- AniFam notch (142x32): the profile-avatar slot holds the
+         theme toggle (VertexTV has no profile), then the separator
+         and min/max/close. Exactly one theme toggle in the app. -->
+    <div class="top-right-cluster" role="group" aria-label="Theme and window controls">
+      <button id="btnTheme" class="theme-slot" type="button" title="Theme: dark" aria-label="Theme: dark" data-tauri-drag-region="false"></button>
+      <span class="cluster-sep" aria-hidden="true"></span>
+      <div class="win-controls tb-win" id="tbWinControls" role="group" aria-label="Window controls">
+        <button id="tb-win-min" class="win-btn" type="button" title="Minimise" aria-label="Minimise" data-tauri-drag-region="false"></button>
+        <button id="tb-win-max" class="win-btn" type="button" title="Maximise" aria-label="Maximise" data-tauri-drag-region="false"></button>
+        <button id="tb-win-close" class="win-btn close" type="button" title="Close" aria-label="Close" data-tauri-drag-region="false"></button>
+      </div>
+    </div>
+  </header>
+<div id="app">
+  <!-- Sidebar (AniStation pattern): nav sections, then a MATCHES
+       section whose Live / Upcoming / Ended rows act as the home
+       filter and carry live feed-count badges, Settings + version
+       pinned at the bottom. The brand lives in the 54px titlebar
+       above; the hamburger there collapses this rail to icons. -->
+  <aside id="sidebar" aria-label="Navigation">
+    <div class="side-brand" id="sideBrand" role="button" tabindex="0" title="VertexTV — Home" aria-label="VertexTV home" data-tauri-drag-region="deep">
+      <span class="brand-mark" aria-hidden="true"><img class="brand-logo brand-logo-light" src="assets/logo.svg?v=vp2" width="30" height="30" alt="" draggable="false"><img class="brand-logo brand-logo-dark" src="assets/logo-dark.svg?v=vp2" width="30" height="30" alt="" draggable="false"></span>
+      <span class="brand-name">Vertex<span class="brand-tv">TV</span></span>
+    </div>
+    <nav class="side-nav" aria-label="Sections">
+      <button class="side-item active" data-tab="home" type="button" title="Home (Ctrl+1)" aria-label="Home">
+        <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg></span>
+        <span class="nav-lbl">Home</span>
+      </button>
+      <button class="side-item" data-tab="channels" type="button" title="Channels (Ctrl+2)" aria-label="Channels">
+        <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></span>
+        <span class="nav-lbl">Channels</span>
+      </button>
+      <button class="side-item" data-tab="highlights" type="button" title="Highlights (Ctrl+3)" aria-label="Highlights">
+        <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5Z" fill="currentColor" stroke="none"/></svg></span>
+        <span class="nav-lbl">Highlights</span>
+      </button>
+      <!-- IPTV (v0.3.3): the user's own M3U / Xtream Codes playlists —
+           after Highlights, matching his phone's Home / Channels /
+           Highlights / Scores / Favourites order with IPTV between
+           Highlights and Scores. -->
+      <button class="side-item" data-tab="iptv" type="button" title="IPTV (Ctrl+4)" aria-label="IPTV">
+        <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="13" rx="2"/><path d="M8 2l4 5 4-5"/><path d="M10 11.5v4l3.5-2Z" fill="currentColor" stroke="none"/></svg></span>
+        <span class="nav-lbl">IPTV</span>
+      </button>
+      <button class="side-item" data-tab="scores" type="button" title="Scores (Ctrl+5)" aria-label="Scores">
+        <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span>
+        <span class="nav-lbl">Scores</span>
+      </button>
+      <button class="side-item" id="btnFavFilter" type="button" title="Favourites" aria-label="Favourites" aria-pressed="false">
+        <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 14.9 8.6l5.6.8-4 4 .9 5.6L12 16.2 6.6 19l.9-5.6-4-4 5.6-.8Z"/></svg></span>
+        <span class="nav-lbl">Favourites</span>
+      </button>
+    </nav>
+    <div class="side-matches" id="sideMatches">
+      <div class="side-sec">Matches</div>
+      <button class="side-match active" data-status="live" type="button" title="Live" aria-label="Live">
+        <span class="nav-ico" aria-hidden="true"><span class="live-dot"></span></span><span class="nav-lbl">Live</span><span class="side-count" id="countLive">0</span>
+      </button>
+      <button class="side-match" data-status="upcoming" type="button" title="Upcoming" aria-label="Upcoming">
+        <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span class="nav-lbl">Upcoming</span><span class="side-count" id="countUpcoming">0</span>
+      </button>
+      <button class="side-match" data-status="ended" type="button" title="Ended" aria-label="Ended">
+        <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/></svg></span><span class="nav-lbl">Ended</span><span class="side-count" id="countEnded">0</span>
+      </button>
+    </div>
+    <div class="side-foot">
+      <!-- Source switch (Design D3, user pick 2026-12-10): swap icon +
+           active source name + chevron above Settings; the menu opens
+           above the button (fixed-positioned by app.js so the
+           collapsed icon rail's overflow cannot clip it) with a dot
+           on the active source. Collapsed rail: icon only + tooltip,
+           menu still works. -->
+      <div class="source-switch" id="sourceSwitch">
+        <div id="sourceMenu" class="source-menu hidden" role="menu" aria-label="Source">
+          <button class="source-menu-item" data-source="crexify" type="button" role="menuitemradio" aria-checked="false"><span class="source-dot" aria-hidden="true"></span><span>CrexiFy TV</span></button>
+          <button class="source-menu-item" data-source="maxliv" type="button" role="menuitemradio" aria-checked="false"><span class="source-dot" aria-hidden="true"></span><span>MaxLIV</span></button>
+          <button class="source-menu-item active" data-source="playz" type="button" role="menuitemradio" aria-checked="true"><span class="source-dot" aria-hidden="true"></span><span>PlayZ TV</span></button>
+          <button class="source-menu-item" data-source="meda" type="button" role="menuitemradio" aria-checked="false"><span class="source-dot" aria-hidden="true"></span><span>MEDA+</span></button>
+          <button class="source-menu-item" data-source="livxow" type="button" role="menuitemradio" aria-checked="false"><span class="source-dot" aria-hidden="true"></span><span>LivXow</span></button>
+        </div>
+        <button id="btnSource" class="source-btn" type="button" title="Source: PlayZ TV — switch source" aria-label="Source: PlayZ TV — switch source" aria-haspopup="menu" aria-expanded="false">
+          <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h13"/><path d="m13.5 3.5 3.5 3.5-3.5 3.5"/><path d="M20 17H7"/><path d="m10.5 13.5-3.5 3.5 3.5 3.5"/></svg></span>
+          <span class="nav-lbl source-name" id="sourceName">PlayZ TV</span>
+          <svg class="source-chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+      </div>
+      <!-- Settings takes Refresh's old place at the bottom of the
+           sidebar (v0.3.1); it keeps .side-item + data-tab so the tab
+           wiring in app.js picks it up unchanged. -->
+      <button class="side-item" id="btnCollapse" type="button" title="Collapse sidebar (Ctrl+B)" aria-label="Collapse sidebar" aria-expanded="true">
+        <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 5.5-7 6.5 7 6.5"/></svg></span>
+        <span class="nav-lbl">Collapse</span>
+      </button>
+      <button class="side-item" data-tab="settings" type="button" title="Settings (Ctrl+,)" aria-label="Settings">
+        <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.7a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5a7 7 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2l.4 2.7h4l.4-2.7a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.06-.4.1-.8.1-1.2Z"/></svg></span>
+        <span class="nav-lbl">Settings</span>
+      </button>
+      <span class="side-ver">VertexTV v<span id="sideVersion">1.1.7</span></span>
+    </div>
+  </aside>
+  <div class="app-main">
+
+  <main id="main">
+    <!-- HOME : LIVE EVENTS -->
+    <section id="view-home" class="view">
+      <!-- Home design G+F (user pick 2026-12-09): greeting head,
+           live glass colour cards, then league sections with the
+           top leagues first. Text is filled by renderEvents()
+           from the real feed counts — nothing invented. -->
+      <div class="home-greet">
+        <div class="home-greet-text">
+          <h1 id="homeGreeting">Matches</h1>
+          <p id="homeGreetingSub" class="home-greet-sub"></p>
+        </div>
+        <!-- One search only (user 2026-12-22 23:21): the titlebar
+             AniFam expanding search. No greeting-row duplicate. -->
+      </div>
+      <div class="filter-row">
+        <div class="chips" id="sportChips"></div>
+      </div>
+      <p id="homeStatus" class="status">Loading live events…</p>
+      <div id="feedBanner" class="feed-banner hidden"></div>
+      <!-- Skeleton rows are static markup so the FIRST paint already
+           shows the loading layout; app.js showSkeletons() rewrites
+           the same 6 rows when the first fetch starts. Without this
+           the home area painted empty, then jumped to skeletons. -->
+      <div id="homeLoading" aria-label="Loading matches"><div class="sk-wrap" aria-hidden="true"><div class="featured sk-featured sk-box"><div class="featured-info sk-featured-info"><div class="sk-line sk sk-w120"></div><div class="sk-line wide sk"></div><div class="sk-line sk sk-w40"></div></div></div><div class="home-section-head"><div class="sk-line title sk"></div></div><div class="event-list sk-event-list"><div class="tournament-group sk-group"><div class="t-head"><div class="sk-line sk sk-w180"></div></div><div class="event-rows"><div class="event-row sk-event-row"><div class="sk sk-time"></div><div class="mc-teams"><div class="sk-line sk sk-w55"></div><div class="sk-line sk sk-w40"></div></div><div class="sk-line sk sk-w64"></div></div><div class="event-row sk-event-row"><div class="sk sk-time"></div><div class="mc-teams"><div class="sk-line sk sk-w55"></div><div class="sk-line sk sk-w40"></div></div><div class="sk-line sk sk-w64"></div></div><div class="event-row sk-event-row"><div class="sk sk-time"></div><div class="mc-teams"><div class="sk-line sk sk-w55"></div><div class="sk-line sk sk-w40"></div></div><div class="sk-line sk sk-w64"></div></div><div class="event-row sk-event-row"><div class="sk sk-time"></div><div class="mc-teams"><div class="sk-line sk sk-w55"></div><div class="sk-line sk sk-w40"></div></div><div class="sk-line sk sk-w64"></div></div></div></div></div></div></div>
+      <div id="homeError" class="error hidden"></div>
+      <div id="eventList" class="event-list"></div>
+      <p id="homeEmpty" class="muted empty hidden">No matches here — try another status or sport.</p>
+    </section>
+
+    <!-- CHANNELS -->
+    <section id="view-channels" class="view hidden">
+      <div class="filter-row">
+        <div class="chips hidden" id="channelChips"></div>
+        <div class="page-search" role="search">
+          <span class="page-search-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg></span>
+          <input id="channelSearch" type="text" placeholder="Search channels…" autocomplete="off" aria-label="Search channels">
+          <button id="channelSearchClear" class="page-search-clear hidden" type="button" title="Close search" aria-label="Close search"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+        </div>
+      </div>
+      <p id="channelStatus" class="status hidden">Loading channels…</p>
+      <div id="channelHead" class="chan-head hidden"></div>
+      <div id="channelLoading" aria-label="Loading channels"></div>
+      <div id="channelError" class="error hidden"></div>
+      <div id="channelGrid" class="grid"></div>
+      <p id="channelEmpty" class="muted empty hidden">No channels match — try another category or search.</p>
+    </section>
+
+    <!-- HIGHLIGHTS -->
+    <section id="view-highlights" class="view hidden">
+      <p id="hlStatus" class="status">Loading highlights…</p>
+      <div id="hlLoading" aria-label="Loading highlights"></div>
+      <div id="hlError" class="error hidden"></div>
+      <div id="hlGrid" class="grid hl-grid"></div>
+      <p id="hlEmpty" class="muted empty hidden">No highlights available right now.</p>
+    </section>
+
+    <!-- SCORES -->
+    <section id="view-scores" class="view hidden">
+      <!-- Scores A (Android parity): date strip -3..+7 (real ESPN
+           dates) + filter chips over league-grouped score cards.
+           Source-independent: same in every source. -->
+      <!-- Dedicated Sofascore search: always visible in Scores
+           (list, match page, sub-pages) at header/back level.
+           Titlebar search stays global matches/highlights, so
+           the two never switch meaning by context. -->
+      <div class="score-toolbar score-headbar">
+        <div class="score-search" role="search">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+          <input id="scoreSearchInput" type="search" placeholder="Search teams or players" autocomplete="off" aria-label="Search teams or players on Sofascore">
+          <button id="scoreSearchClear" class="score-search-clear hidden" type="button" title="Close search" aria-label="Close search"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+        </div>
+        <button id="scoreNotifyBtn" class="score-notify-btn" type="button" aria-label="Score notifications and following" title="Notifications">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+          <span class="score-notify-count" hidden>0</span>
+        </button>
+        <button id="scoreTablesBtn" class="score-tables-btn" type="button">Tables</button>
+      </div>
+      <!-- Search preload / live suggestions: Recent + Popular
+           boxes on focus, instant local filter + live results
+           while typing. -->
+      <div id="scoreSuggest" class="score-suggest hidden" role="listbox" aria-label="Search suggestions"></div>
+      <div id="scoreListView">
+      <div id="scoreDateStrip" class="score-date-strip" role="tablist" aria-label="Date"></div>
+      <div id="scoreChips" class="score-chips" role="tablist" aria-label="Scores filter">
+        <button class="score-chip on" data-score-filter="all" type="button">All</button>
+        <button class="score-chip" data-score-filter="football" type="button">Football</button>
+        <button class="score-chip" data-score-filter="cricket" type="button">Cricket</button>
+        <button class="score-chip" data-score-filter="favourite" type="button">Favourite</button>
+      </div>
+      <div class="score-status-row"><p id="scoreStatus" class="status">Loading scores…</p><button id="scoreRetryNow" class="score-retry-now hidden" type="button">Retry now</button></div>
+      <div id="scoreLoading" aria-label="Loading scores"></div>
+      <div id="scoreError" class="error hidden"></div>
+      <div id="scoreList" class="score-list"></div>
+      <p id="scoreEmpty" class="muted empty hidden">No scores right now.</p>
+      </div>
+      <!-- Dedicated match page (user 2026-12-23): clicking a match
+           shows ONLY that match; Back returns to the list with
+           date/filter/scroll restored. -->
+      <div id="scoreMatchView" class="score-match-view hidden">
+        <div class="score-backbar">
+          <button id="scoreMatchBack" class="score-back-btn" type="button" aria-label="Back to scores">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 5.5-7 6.5 7 6.5"/></svg>
+          </button>
+          <div class="score-backbar-text">
+            <b id="scoreMatchBackTitle">Match</b>
+            <span id="scoreMatchBackSub"></span>
+          </div>
+          <span id="scoreMatchBellSlot" class="score-backbar-slot"></span>
+        </div>
+        <div id="scoreMatchHead"></div>
+        <div id="scoreMatchBody" class="score-detail score-match-body"></div>
+      </div>
+      <!-- Sofascore sub-pages: search results, team, player, tables. -->
+      <div id="scoreSubView" class="score-match-view hidden">
+        <div class="score-backbar">
+          <button id="scoreSubBack" class="score-back-btn" type="button" aria-label="Back">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 5.5-7 6.5 7 6.5"/></svg>
+          </button>
+          <div class="score-backbar-text">
+            <b id="scoreSubBackTitle">Scores</b>
+            <span id="scoreSubBackSub"></span>
+          </div>
+          <span class="score-backbar-slot"></span>
+        </div>
+        <div id="scoreSubBody"></div>
+      </div>
+    </section>
+
+    <!-- IPTV (v0.3.3): the user's own M3U / Xtream Codes playlists.
+         Four sub-views in one section: the playlist list, the New M3U
+         form, the New Xtream Codes form (every field from his phone
+         screenshots), and the channel browser (Televizo-style "All
+         channels N" + category rows with counts). Channels play in the
+         existing player — there is no second player. -->
+    <section id="view-iptv" class="view hidden">
+      <!-- Playlist list -->
+      <div id="iptvList">
+        <div class="iptv-head">
+          <div>
+            <h2 class="iptv-title">IPTV</h2>
+            <p id="iptvStatus" class="status">Loading playlists…</p>
+          </div>
+          <!-- Option A (mobile): the New-playlist actions live in
+               this 3-dot menu at the top, playlists sit directly
+               under the title. Desktop keeps the same buttons as an
+               inline action row (mobile.css / styles.css). -->
+          <div class="iptv-menu-wrap" id="iptvMenuWrap">
+            <button id="btnIptvMenu" class="iptv-menu-btn" type="button" aria-label="Playlist options" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button>
+            <div class="iptv-menu" id="iptvMenu" role="menu">
+              <button id="btnCustomNew" class="btn primary iptv-menu-item" type="button" role="menuitem"><span class="iptv-menu-plus" aria-hidden="true">+</span>New custom playlist</button>
+              <button id="btnIptvAddM3u" class="btn iptv-menu-item" type="button" role="menuitem"><span class="iptv-menu-plus" aria-hidden="true">+</span>New M3U playlist</button>
+              <button id="btnIptvAddXtream" class="btn iptv-menu-item" type="button" role="menuitem"><span class="iptv-menu-plus" aria-hidden="true">+</span>New Xtream Codes playlist</button>
+              <button id="btnIptvCustomShow" class="btn iptv-menu-item iptv-menu-custom" type="button" role="menuitem"><span class="iptv-menu-plus" aria-hidden="true">+</span>Custom playlists</button>
+            </div>
+          </div>
+        </div>
+        <div id="iptvError" class="error hidden"></div>
+        <!-- Custom playlists: the user's own league lists (La Liga,
+             UCL, Premier League…) built from individual channels
+             picked anywhere in the app. Stored only on this
+             computer; rows render from app.js (renderCustomList),
+             clearly badged Custom. On mobile the whole section is
+             behind the 3-dot menu's "Custom playlists" item and
+             opens below the source playlists (Option A). -->
+        <div id="iptvCustomSec">
+          <div class="iptv-sec-head">
+            <h3>Custom playlists</h3>
+            <span class="muted">Your league lists — add channels from Channels, IPTV, Favourites or search.</span>
+          </div>
+          <div id="customListBody"></div>
+          <div id="customEmpty" class="iptv-empty custom-empty hidden">
+            <p class="iptv-empty-title">No custom playlists yet</p>
+            <p class="muted">Create one for a league — La Liga, UCL, Premier League — then add the channels that show its matches. They stay in your order, ready for match day.</p>
+            <div class="iptv-actions">
+              <button id="btnCustomEmptyNew" class="btn primary" type="button">New custom playlist</button>
+            </div>
+          </div>
+        </div>
+        <div class="iptv-sec-head iptv-playlists-head">
+          <h3>Playlists</h3>
+          <span class="muted">Your M3U and Xtream Codes sources.</span>
+        </div>
+        <!-- Restore rows for missing sports presets, rendered by
+             app.js from Rust's iptv_missing_presets (the preset list
+             lives in Rust; matched by URL so a renamed copy counts).
+             Deleting a preset is never auto-undone — these rows are
+             the manual way back. Empty while every preset is present. -->
+        <div id="iptvRestore"></div>
+        <div id="iptvListBody"></div>
+        <div id="iptvEmpty" class="iptv-empty hidden">
+          <p class="iptv-empty-title">No playlists yet</p>
+          <p class="muted">Import your own M3U playlist, or add an Xtream Codes account, to browse its channels here. Playlists are saved on this computer and stay after a restart.</p>
+          <div class="iptv-actions">
+            <button id="btnIptvEmptyM3u" class="btn primary" type="button">New M3U playlist</button>
+            <button id="btnIptvEmptyXtream" class="btn" type="button">New Xtream Codes playlist</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- M3U playlist form: New, or Edit prefilled (app.js openIptvEdit;
+           the file row hides while editing — edit re-fetches the URL). -->
+      <div id="iptvFormM3u" class="hidden">
+        <div class="iptv-head">
+          <h2 class="iptv-title" id="m3uFormTitle">New M3U playlist</h2>
+          <button class="btn" id="btnM3uCancel" type="button">Back</button>
+        </div>
+        <div class="settings-card iptv-form">
+          <label class="set-row" for="m3uName">
+            <span class="set-label">Playlist name</span>
+            <span class="set-desc">Shown in the playlist list.</span>
+            <input id="m3uName" class="iptv-input" type="text" placeholder="e.g. My IPTV" autocomplete="off">
+          </label>
+          <label class="set-row" for="m3uUrl">
+            <span class="set-label">M3U URL</span>
+            <span class="set-desc">The playlist is fetched and parsed on this computer.</span>
+            <input id="m3uUrl" class="iptv-input" type="url" placeholder="https://example.com/playlist.m3u" autocomplete="off">
+          </label>
+          <div class="set-row" id="m3uFileRow">
+            <span class="set-label">Or pick an .m3u file</span>
+            <span class="set-desc">The file is read on this computer — it is never uploaded anywhere.</span>
+            <input id="m3uFile" class="iptv-input" type="file" accept=".m3u,.m3u8,text/plain">
+          </div>
+          <label class="set-row" for="m3uUa">
+            <span class="set-label">User-Agent (optional)</span>
+            <span class="set-desc">Sent when fetching the playlist and its streams. Empty uses the default.</span>
+            <input id="m3uUa" class="iptv-input" type="text" placeholder="Leave empty for the default" autocomplete="off">
+          </label>
+          <label class="set-row" for="m3uEnabled">
+            <span class="set-label">Turn on playlist</span>
+            <span class="set-desc">Off playlists stay listed but do not refresh or play.</span>
+            <input id="m3uEnabled" type="checkbox" class="set-check" checked>
+          </label>
+          <div id="m3uError" class="error hidden"></div>
+          <div class="iptv-actions">
+            <button id="btnM3uSave" class="btn primary" type="button">Add playlist</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Xtream Codes playlist form: New, or Edit prefilled with every
+           field from his screenshots (password always starts blank —
+           blank keeps the stored one; it is never sent here). -->
+      <div id="iptvFormXtream" class="hidden">
+        <div class="iptv-head">
+          <h2 class="iptv-title" id="xtFormTitle">New Xtream Codes playlist</h2>
+          <button class="btn" id="btnXtreamCancel" type="button">Back</button>
+        </div>
+        <div class="settings-card iptv-form">
+          <label class="set-row" for="xtName">
+            <span class="set-label">Playlist name</span>
+            <span class="set-desc">Shown in the playlist list.</span>
+            <input id="xtName" class="iptv-input" type="text" placeholder="e.g. My IPTV" autocomplete="off">
+          </label>
+          <label class="set-row" for="xtUser">
+            <span class="set-label">Username</span>
+            <input id="xtUser" class="iptv-input" type="text" autocomplete="off">
+          </label>
+          <label class="set-row" for="xtPass">
+            <span class="set-label">Password</span>
+            <span class="set-desc" id="xtPassDesc">Stored on this computer only, never shown or logged.</span>
+            <input id="xtPass" class="iptv-input" type="password" autocomplete="off">
+          </label>
+          <label class="set-row" for="xtServer">
+            <span class="set-label">Server address</span>
+            <span class="set-desc">Provide a server address (should start with "http://" or "https://").</span>
+            <input id="xtServer" class="iptv-input" type="url" placeholder="http://example.com:8080" autocomplete="off">
+          </label>
+          <label class="set-row" for="xtDefaultUa">
+            <span class="set-label">Use default User-Agent</span>
+            <span class="set-desc">Sends the VLC User-Agent panels expect. Untick to use the playlist's own (none set here — the default applies).</span>
+            <input id="xtDefaultUa" type="checkbox" class="set-check" checked>
+          </label>
+          <label class="set-row" for="xtEnabled">
+            <span class="set-label">Turn on playlist</span>
+            <span class="set-desc">Off playlists stay listed but do not refresh or play.</span>
+            <input id="xtEnabled" type="checkbox" class="set-check" checked>
+          </label>
+          <label class="set-row" for="xtInterval">
+            <span class="set-label">How often to update?</span>
+            <span class="set-desc">The playlist re-fetches itself when this long has passed.</span>
+            <select id="xtInterval" class="set-select">
+              <option value="daily">Everyday</option>
+              <option value="3days">Every 3 days</option>
+              <option value="weekly">Weekly</option>
+              <option value="monthly">Monthly</option>
+              <option value="never">Never</option>
+            </select>
+          </label>
+          <label class="set-row" for="xtEnableChannels">
+            <span class="set-label">Enable channels</span>
+            <input id="xtEnableChannels" type="checkbox" class="set-check" checked>
+          </label>
+          <label class="set-row" for="xtEnableMovies">
+            <span class="set-label">Enable movies</span>
+            <input id="xtEnableMovies" type="checkbox" class="set-check" checked>
+          </label>
+          <label class="set-row" for="xtEnableSeries">
+            <span class="set-label">Enable series</span>
+            <input id="xtEnableSeries" type="checkbox" class="set-check" checked>
+          </label>
+          <label class="set-row" for="xtStreamType">
+            <span class="set-label">Stream type</span>
+            <span class="set-desc">MPEG-TS (.ts) plays through the built-in TS player; HLS (.m3u8) plays when the panel offers it.</span>
+            <select id="xtStreamType" class="set-select">
+              <option value="ts">MPEG-TS (.ts)</option>
+              <option value="m3u8">HLS (.m3u8)</option>
+            </select>
+          </label>
+          <label class="set-row" for="xtArchive">
+            <span class="set-label">Archive duration</span>
+            <span class="set-desc">Catch-up window the panel reports per channel (Auto follows the panel).</span>
+            <select id="xtArchive" class="set-select">
+              <option value="auto">Auto</option>
+              <option value="1">1 day</option>
+              <option value="3">3 days</option>
+              <option value="7">7 days</option>
+              <option value="14">14 days</option>
+              <option value="30">30 days</option>
+            </select>
+          </label>
+          <label class="set-row" for="xtLoadEpg">
+            <span class="set-label">Load EPG from playlist (if available)</span>
+            <span class="set-desc">Shows now/next programme names on channel rows.</span>
+            <input id="xtLoadEpg" type="checkbox" class="set-check" checked>
+          </label>
+          <label class="set-row" for="xtAllGuides">
+            <span class="set-label">Use all program guides</span>
+            <input id="xtAllGuides" type="checkbox" class="set-check" checked>
+          </label>
+          <div id="xtError" class="error hidden"></div>
+          <div class="iptv-actions">
+            <button id="btnXtreamSave" class="btn primary" type="button">Check account &amp; add playlist</button>
+          </div>
+          <p id="xtHint" class="muted">Saving checks the account with the server first and shows its expiry — a wrong username, password or server address is refused here, before anything is saved.</p>
+        </div>
+      </div>
+
+      <!-- Channel browser -->
+      <div id="iptvBrowse" class="hidden">
+        <div class="iptv-head">
+          <button class="btn" id="btnIptvBack" type="button">← Playlists</button>
+          <div class="grow">
+            <h2 class="iptv-title" id="iptvBrowseTitle">Playlist</h2>
+            <p id="iptvBrowseStatus" class="status"></p>
+          </div>
+        </div>
+        <div class="filter-row">
+          <div class="seg" id="iptvSeg" role="tablist" aria-label="Content type">
+            <button class="seg-btn active" data-kind="live" type="button">Channels</button>
+            <button class="seg-btn" data-kind="movie" type="button">Movies</button>
+            <button class="seg-btn" data-kind="series" type="button">Series</button>
+          </div>
+          <div class="page-search" role="search">
+            <span class="page-search-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg></span>
+            <input id="iptvSearch" type="text" placeholder="Search this playlist…" autocomplete="off" aria-label="Search this playlist">
+            <button id="iptvSearchClear" class="page-search-clear hidden" type="button" title="Clear search" aria-label="Clear search"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+          </div>
+        </div>
+        <div id="iptvBrowseError" class="error hidden"></div>
+        <div id="iptvBrowseBody"></div>
+      </div>
+
+      <!-- Custom playlist form: New, or Rename prefilled. Same centred
+           form-card column as the M3U / Xtream forms (standing rule). -->
+      <div id="iptvCustomForm" class="hidden">
+        <div class="iptv-head">
+          <h2 class="iptv-title" id="customFormTitle">New custom playlist</h2>
+          <button class="btn" id="btnCustomCancel" type="button">Back</button>
+        </div>
+        <div class="settings-card iptv-form">
+          <label class="set-row" for="customName">
+            <span class="set-label">Playlist name</span>
+            <span class="set-desc">For example La Liga, UCL or Premier League. Shown in the playlist list and search.</span>
+            <input id="customName" class="iptv-input" type="text" placeholder="e.g. La Liga" autocomplete="off" maxlength="60">
+          </label>
+          <div id="customError" class="error hidden"></div>
+          <div class="iptv-actions">
+            <button id="btnCustomSave" class="btn primary" type="button">Create playlist</button>
+          </div>
+          <p class="muted">Channels are added afterwards, from Channels, your IPTV playlists, Favourites or search — use the playlist button on a channel.</p>
+        </div>
+      </div>
+
+      <!-- Custom playlist view: the league list in the user's order.
+           Rows (logo, name, source, latency/offline badge, reorder,
+           remove) render from app.js (renderCustomBrowse); playback
+           and zapping reuse the existing player. -->
+      <div id="iptvCustomBrowse" class="hidden">
+        <div class="iptv-head">
+          <button class="btn" id="btnCustomBack" type="button">← Playlists</button>
+          <div class="grow">
+            <h2 class="iptv-title" id="customBrowseTitle">Custom playlist</h2>
+            <p id="customBrowseStatus" class="status"></p>
+          </div>
+          <div class="iptv-actions">
+            <button id="btnCustomRename" class="btn iptv-edit-btn" type="button"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>Rename</button>
+            <button id="btnCustomDelete" class="btn" type="button">Delete</button>
+          </div>
+        </div>
+        <div id="customBrowseBody"></div>
+        <div id="customBrowseEmpty" class="iptv-empty hidden">
+          <p class="iptv-empty-title">No channels yet</p>
+          <p class="muted">Add channels from Channels, your IPTV playlists, Favourites or search — use the playlist button on a channel and pick this playlist.</p>
+          <div class="iptv-actions">
+            <button id="btnCustomEmptyChannels" class="btn primary" type="button">Browse Channels</button>
+            <button id="btnCustomEmptyPlaylists" class="btn" type="button">Browse playlists</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- WATCH (AniFam watch page, slice 2): the player root moves
+         into .wp-slot; title/meta/actions + Servers panel below,
+         Schedule right. The view underneath stays the preserved
+         place (state.tab unchanged) and returns on close. -->
+    <section id="view-watch" class="view hidden" aria-label="Watch">
+      <div class="wp" id="watchPage">
+        <div class="wp-main">
+          <div class="wp-slot" id="watchSlot">
+            <div class="wp-mini-placeholder" id="watchMiniPlaceholder" hidden>
+              <div class="wp-mini-poster" id="watchMiniPoster"></div>
+              <div class="wp-mini-copy">
+                <strong id="watchMiniStrong">Playing in the mini player</strong>
+                <span id="watchMiniSpan">The match keeps playing in the corner card.</span>
+                <button class="wp-pill on" id="watchMiniRestore" type="button">Back to player</button>
+              </div>
+            </div>
+          </div>
+          <h1 class="wp-title" id="watchTitle"></h1>
+          <div class="wp-meta" id="watchMeta"></div>
+          <div class="wp-actions" id="watchActions"></div>
+          <div class="wp-episodes-host" id="watchServersHost"></div>
+        </div>
+        <aside class="wp-side" aria-label="Schedule">
+          <div class="wp-rec-host" id="watchScheduleHost"></div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- SETTINGS (AniFam settings sheet, slice 3A): overlay under the
+         56px topbar, category nav + breadcrumb head + centred column.
+         Every pre-existing VertexTV control keeps its id and storage
+         key; shell.js wires nav, search filter, dropdowns, toggles. -->
+    <div id="settingsOverlay" class="stg-overlay hidden">
+      <div id="settingsBackdrop" class="stg-scrim settings-backdrop" aria-hidden="true"></div>
+      <section id="view-settings" class="stg stg-sheet" role="dialog" aria-modal="true" aria-label="Settings" tabindex="-1" data-mode="wide">
+        <nav class="stg-nav" aria-label="Settings categories">
+          <div class="stg-search">
+            <span class="stg-search-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.2"/><path d="m16 16 4.5 4.5"/></svg></span>
+            <input id="settingsSearchInput" class="stg-search-input" type="search" placeholder="Search settings" aria-label="Search settings" autocomplete="off" spellcheck="false">
+            <span id="settingsSearchKey" class="stg-search-key" aria-hidden="true">/</span>
+            <button id="settingsSearchClear" class="stg-search-clear" type="button" aria-label="Clear search" hidden><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+          </div>
+          <div class="stg-nav-scroll" id="settingsNavScroll">
+            <div class="stg-nav-group">Playback</div>
+            <button class="stg-nav-row on" type="button" data-cat="playback" aria-current="true"><span class="stg-nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.8 5.2v13.6L18.2 12z"/></svg></span><span class="stg-nav-label">Playback</span><span class="stg-nav-chev" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 5.5 7 6.5-7 6.5"/></svg></span></button>
+            <button class="stg-nav-row" type="button" data-cat="network" aria-current="false"><span class="stg-nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg></span><span class="stg-nav-label">Network</span><span class="stg-nav-chev" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 5.5 7 6.5-7 6.5"/></svg></span></button>
+            <div class="stg-nav-group">Look</div>
+            <button class="stg-nav-row" type="button" data-cat="appearance" aria-current="false"><span class="stg-nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.6c2.7 3.5 5.8 7 5.8 10.2a5.8 5.8 0 1 1-11.6 0C6.2 10.6 9.3 7.1 12 3.6Z"/></svg></span><span class="stg-nav-label">Appearance</span><span class="stg-nav-chev" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 5.5 7 6.5-7 6.5"/></svg></span></button>
+            <button class="stg-nav-row sub" type="button" data-cat="fonts" aria-current="false"><span class="stg-nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17z"/><path d="m14.4 6.6 3 3"/></svg></span><span class="stg-nav-label">Font</span><span class="stg-nav-value" id="navFontValue"></span><span class="stg-nav-chev" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 5.5 7 6.5-7 6.5"/></svg></span></button>
+            <div class="stg-nav-group">App</div>
+            <button class="stg-nav-row" type="button" data-cat="general" aria-current="false"><span class="stg-nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.5 14.6a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.55v.17a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.64 9.4a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.08a1.7 1.7 0 0 0 1.03-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.08a1.7 1.7 0 0 0 1.55 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1.03z"/></svg></span><span class="stg-nav-label">General</span><span class="stg-nav-chev" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 5.5 7 6.5-7 6.5"/></svg></span></button>
+            <button class="stg-nav-row" type="button" data-cat="backup" aria-current="false"><span class="stg-nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5v11.5M7.2 10.6 12 15.4l4.8-4.8M4 20h16"/></svg></span><span class="stg-nav-label">Backup</span><span class="stg-nav-chev" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 5.5 7 6.5-7 6.5"/></svg></span></button>
+            <button class="stg-nav-row" type="button" data-cat="shortcuts" aria-current="false"><span class="stg-nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6"/></svg></span><span class="stg-nav-label">Shortcuts</span><span class="stg-nav-chev" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 5.5 7 6.5-7 6.5"/></svg></span></button>
+            <button class="stg-nav-row" type="button" data-cat="about" aria-current="false"><span class="stg-nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg></span><span class="stg-nav-label">About</span><span class="stg-nav-chev" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 5.5 7 6.5-7 6.5"/></svg></span></button>
+          </div>
+        </nav>
+        <div class="stg-head">
+          <button id="settingsBack" class="stg-head-btn stg-back" type="button" title="Back" aria-label="Back to settings categories" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 5.5-7 6.5 7 6.5"/></svg></button>
+          <span class="stg-crumb-root">Settings</span>
+          <span class="stg-crumb-chev" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 5.5 7 6.5-7 6.5"/></svg></span>
+          <span class="stg-crumb-page" id="settingsCrumb">Playback</span>
+          <span class="stg-head-flex" aria-hidden="true"></span>
+          <button id="settingsClose" class="stg-head-btn stg-close" type="button" title="Close" aria-label="Close settings"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+        </div>
+        <div class="stg-body" id="settingsBody">
+          <div class="stg-column" id="settingsColumn">
+            <p class="stg-search-count" id="settingsSearchCount" aria-live="polite" hidden></p>
+            <div class="stg-empty" id="settingsEmpty" hidden>
+              <span class="stg-empty-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.2"/><path d="m16 16 4.5 4.5"/></svg></span>
+              <p id="settingsEmptyText">No settings match</p>
+              <span class="stg-empty-hint">Try a shorter word — "theme", "quality" or "font".</span>
+            </div>
+
+            <div class="stg-page" data-page="playback">
+              <div class="stg-page-head"><span class="stg-page-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.8 5.2v13.6L18.2 12z"/></svg></span><span class="stg-page-text"><h2>Playback</h2><p>Quality, buffering and the source matches and channels load from.</p></span></div>
+              <section class="stg-section" data-section="Stream">
+                <div class="stg-section-head"><h3>Stream</h3></div>
+                <div class="stg-card">
+                  <div class="stg-row" data-search="preferred quality auto 1080p 720p 480p resolution level">
+                    <span class="pf-sw-text"><b>Preferred quality</b><em>Picked automatically from the stream's available levels.</em></span>
+                    <span class="stg-ctl"><select id="qualityPref" class="set-select" aria-label="Preferred quality"><option value="auto">Auto</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option></select></span>
+                  </div>
+                  <div class="stg-divider" aria-hidden="true"></div>
+                  <div class="stg-row" data-search="buffer size low balanced high ahead slow connection start">
+                    <span class="pf-sw-text"><b>Buffer size</b><em>How much stream to keep ahead. High is steadier on slow connections but starts slower; Low starts fastest.</em></span>
+                    <span class="stg-ctl"><select id="bufferPref" class="set-select" aria-label="Buffer size"><option value="low">Low</option><option value="balanced" selected>Balanced</option><option value="high">High</option></select></span>
+                  </div>
+                  <div class="stg-divider" aria-hidden="true"></div>
+                  <div class="stg-row stg-row-toggle" data-search="force low quality lowest data saver slow">
+                    <span class="pf-sw-text"><b>Force low quality</b><em>Always play the lowest available level — saves data on slow connections.</em></span>
+                    <span class="stg-ctl"><label class="pf-sw stg-sw"><input id="forceLow" type="checkbox" aria-label="Force low quality"><span class="track"></span></label></span>
+                  </div>
+                </div>
+              </section>
+              <section class="stg-section" data-section="Source">
+                <div class="stg-section-head"><h3>Source</h3></div>
+                <div class="stg-card">
+                  <div class="stg-row" data-search="source crexify maxliv playz meda livxow provider feed switch">
+                    <span class="pf-sw-text"><b>Source</b><em>Where matches, channels and highlights load from. The sidebar switch changes the same setting.</em></span>
+                    <span class="stg-ctl"><select id="sourcePref" class="set-select" aria-label="Source"><option value="crexify">CrexiFy TV</option><option value="maxliv">MaxLIV</option><option value="playz">PlayZ TV</option><option value="meda">MEDA+</option><option value="livxow">LivXow</option></select></span>
+                  </div>
+                </div>
+                <p class="stg-section-note">Switching reloads the current tab from the new source. Favourites, reminders and IPTV playlists stay as they are.</p>
+              </section>
+            </div>
+
+            <div class="stg-page" data-page="network" hidden>
+              <div class="stg-page-head"><span class="stg-page-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg></span><span class="stg-page-text"><h2>Network</h2><p>Route streams through a proxy server.</p></span></div>
+              <section class="stg-section" data-section="Proxy">
+                <div class="stg-section-head"><h3>Proxy</h3></div>
+                <div class="stg-card">
+                  <div class="stg-row stg-row-toggle" data-search="use proxy server route streams network">
+                    <span class="pf-sw-text"><b>Use proxy</b><em>Route streams through a proxy server.</em></span>
+                    <span class="stg-ctl"><label class="pf-sw stg-sw"><input id="proxyEnabled" type="checkbox" aria-label="Use proxy"><span class="track"></span></label></span>
+                  </div>
+                  <div class="stg-divider" aria-hidden="true"></div>
+                  <div class="stg-row" data-search="proxy type http socks5 protocol">
+                    <span class="pf-sw-text"><b>Proxy type</b><em>HTTP / SOCKS5.</em></span>
+                    <span class="stg-ctl"><select id="proxyKind" class="set-select" aria-label="Proxy type"><option value="http">HTTP</option><option value="socks5">SOCKS5</option></select></span>
+                  </div>
+                  <div class="stg-divider" aria-hidden="true"></div>
+                  <div class="stg-row" data-search="proxy host address server">
+                    <span class="pf-sw-text"><b>Host</b><em>Proxy server address.</em></span>
+                    <span class="stg-ctl"><input id="proxyHost" class="iptv-input" type="text" placeholder="proxy.example.com" autocomplete="off" aria-label="Proxy host"></span>
+                  </div>
+                  <div class="stg-divider" aria-hidden="true"></div>
+                  <div class="stg-row" data-search="proxy port 8080">
+                    <span class="pf-sw-text"><b>Port</b><em>8080</em></span>
+                    <span class="stg-ctl"><input id="proxyPort" class="iptv-input" type="number" min="1" max="65535" placeholder="8080" autocomplete="off" aria-label="Proxy port"></span>
+                  </div>
+                  <div class="stg-divider" aria-hidden="true"></div>
+                  <div class="stg-row" data-search="proxy username user optional login">
+                    <span class="pf-sw-text"><b>Username</b><em>Optional.</em></span>
+                    <span class="stg-ctl"><input id="proxyUsername" class="iptv-input" type="text" placeholder="Optional" autocomplete="off" aria-label="Proxy username"></span>
+                  </div>
+                  <div class="stg-divider" aria-hidden="true"></div>
+                  <div class="stg-row" data-search="proxy password stored computer">
+                    <span class="pf-sw-text"><b>Password</b><em>Stored on this computer only, never shown.</em></span>
+                    <span class="stg-ctl"><input id="proxyPassword" class="iptv-input" type="password" placeholder="Leave blank to keep current password" autocomplete="off" aria-label="Proxy password"></span>
+                  </div>
+                  <div class="stg-divider" aria-hidden="true"></div>
+                  <div class="stg-row" data-search="save proxy settings apply">
+                    <span class="pf-sw-text"><b>Save</b><em id="proxyStatus" role="status"></em></span>
+                    <span class="stg-ctl"><button id="proxySave" class="btn primary" type="button">Save proxy settings</button></span>
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            <div class="stg-page" data-page="appearance" hidden>
+              <div class="stg-page-head"><span class="stg-page-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.6c2.7 3.5 5.8 7 5.8 10.2a5.8 5.8 0 1 1-11.6 0C6.2 10.6 9.3 7.1 12 3.6Z"/></svg></span><span class="stg-page-text"><h2>Appearance</h2><p>Theme and motion. Applied the moment you pick it.</p></span></div>
+              <section class="stg-section" data-section="Theme">
+                <div class="stg-section-head"><h3>Theme</h3></div>
+                <div class="stg-card">
+                  <div class="stg-row" data-search="theme auto dark light appearance windows system">
+                    <span class="pf-sw-text"><b>Theme</b><em>Auto follows your phone setting. The theme button in the header flips dark/light too.</em></span>
+                    <span class="stg-ctl"><span class="seg stg-seg" role="group" aria-label="Theme"><button class="seg-btn pf-seg-btn" id="themeAutoBtn" type="button">Auto</button><button class="seg-btn pf-seg-btn" id="themeDarkBtn" type="button">Dark</button><button class="seg-btn pf-seg-btn" id="themeLightBtn" type="button">Light</button></span></span>
+                  </div>
+                  <div class="stg-divider" aria-hidden="true"></div>
+                  <div class="stg-row stg-row-toggle" data-search="reduce motion animation animations transitions">
+                    <span class="pf-sw-text"><b>Reduce motion</b><em>Calms sheet, search and hover animations across the app.</em></span>
+                    <span class="stg-ctl"><label class="pf-sw stg-sw"><input id="reduceMotion" type="checkbox" aria-label="Reduce motion"><span class="track"></span></label></span>
+                  </div>
+                </div>
+              </section>
+              <section class="stg-section" data-section="Look">
+                <div class="stg-section-head"><h3>Look</h3></div>
+                <div class="stg-card">
+                  <button class="stg-link-row" type="button" data-jump="fonts" data-search="font typeface dm sans inter poppins">
+                    <span class="pf-sw-text"><b>Font</b><em>One font for the whole app, in every theme.</em></span>
+                    <span class="stg-link-value" id="jumpFontValue"></span>
+                    <span class="stg-link-chev" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 5.5 7 6.5-7 6.5"/></svg></span>
+                  </button>
+                </div>
+              </section>
+            </div>
+
+            <div class="stg-page" data-page="fonts" hidden>
+              <div class="stg-page-head"><span class="stg-page-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17z"/><path d="m14.4 6.6 3 3"/></svg></span><span class="stg-page-text"><h2>Font</h2><p>One font for the whole app, in every theme.</p></span></div>
+              <section class="stg-section" data-section="App font">
+                <div class="stg-section-head"><h3>App font</h3></div>
+                <div class="stg-card">
+                  <div class="stg-row stack" data-search="font typeface dm sans inter plus jakarta manrope outfit poppins sora space grotesk">
+                    <span class="pf-sw-text"><b>App font</b><em>Bundled locally, so it works offline and never shifts layout while loading.</em></span>
+                    <span class="stg-ctl"><span class="thm-grid font-grid" id="fontGrid" role="group" aria-label="Font"></span></span>
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            <div class="stg-page" data-page="general" hidden>
+              <div class="stg-page-head"><span class="stg-page-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.5 14.6a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.55v.17a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.64 9.4a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.08a1.7 1.7 0 0 0 1.03-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.08a1.7 1.7 0 0 0 1.55 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1.03z"/></svg></span><span class="stg-page-text"><h2>General</h2><p>Sidebar, notifications and storage on this computer.</p></span></div>
+              <section class="stg-section" data-section="App">
+                <div class="stg-section-head"><h3>App</h3></div>
+                <div class="stg-card">
+                  <div class="stg-row stg-row-toggle" data-search="collapse sidebar rail navigation icons">
+                    <span class="pf-sw-text"><b>Collapse sidebar</b><em>Show the sidebar as an icon rail instead of labelled rows.</em></span>
+                    <span class="stg-ctl"><label class="pf-sw stg-sw"><input id="collapseSidebar" type="checkbox" aria-label="Collapse sidebar"><span class="track"></span></label></span>
+                  </div>
+                  <div class="stg-divider" aria-hidden="true"></div>
+                  <div class="stg-row stg-row-toggle" data-search="favourite team matches notifications notify kickoff live reminder">
+                    <span class="pf-sw-text"><b>Favourite team matches</b><em>Notify 5 minutes before a favourite team's match and when it goes live, while VertexTV is running. Add favourite teams from a match card's menu.</em></span>
+                    <span class="stg-ctl"><label class="pf-sw stg-sw"><input id="favTeamNotify" type="checkbox" aria-label="Favourite team matches" checked><span class="track"></span></label></span>
+                  </div>
+                </div>
+              </section>
+              <section class="stg-section" data-section="Storage">
+                <div class="stg-section-head"><h3>Storage</h3></div>
+                <div class="stg-card">
+                  <div class="stg-row" data-search="downloaded highlights cache storage clear">
+                    <span class="pf-sw-text"><b>Downloaded highlights</b><em id="highlightCacheInfo">No highlights downloaded.</em></span>
+                    <span class="stg-ctl"><button id="highlightCacheClear" class="btn" type="button">Clear cache</button></span>
+                  </div>
+                </div>
+              </section>
+              <section class="stg-section" data-section="Reset">
+                <div class="stg-section-head"><h3>Reset</h3></div>
+                <div class="stg-card">
+                  <div class="stg-row" data-search="reset all settings defaults restore clear">
+                    <span class="pf-sw-text"><b>Reset all settings</b><em>Back to defaults on this computer. Favourites, playlists and loaded data stay.</em></span>
+                    <span class="stg-ctl"><button id="resetSettingsBtn" class="btn" type="button">Reset all settings</button></span>
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            <div class="stg-page" data-page="backup" hidden>
+              <div class="stg-page-head"><span class="stg-page-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5v11.5M7.2 10.6 12 15.4l4.8-4.8M4 20h16"/></svg></span><span class="stg-page-text"><h2>Backup</h2><p>Backups kept on this computer.</p></span></div>
+              <section class="stg-section" data-section="Backup" id="backupCard">
+                <div class="stg-section-head"><h3>Backup file</h3></div>
+                <div class="stg-card">
+                  <div class="stg-row stack" data-search="backup export import file loaded matches channels servers playlists merge">
+                    <span class="pf-sw-text"><b>Loaded data</b><em>Save everything already loaded — matches, channels, servers and IPTV playlists — to a file, or merge a backup file back in. Importing never removes what is already loaded.</em></span>
+                    <span class="backup-warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 2.5V11c0 5-3 8.5-7 10-4-1.5-7-5-7-10V5.5z"/><path d="M12 8v4M12 15.5v.5"/></svg><span>A backup file contains private stream links. Keep the file private — do not share it publicly.</span></span>
+                  </div>
+                  <div class="stg-divider" aria-hidden="true"></div>
+                  <div class="stg-row" data-search="export backup download file">
+                    <span class="pf-sw-text"><b>Export backup</b><em>Download the backup file with your loaded matches, channels, servers and playlists.</em></span>
+                    <span class="stg-ctl"><button id="backupExport" class="btn" type="button"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M7 8l5-5 5 5"/><path d="M4 19h16"/></svg>Export backup</button></span>
+                  </div>
+                  <div class="stg-divider" aria-hidden="true"></div>
+                  <div class="stg-row" data-search="import backup merge file restore">
+                    <span class="pf-sw-text"><b>Import backup</b><em>Pick a backup file — it merges with your lists and never deletes anything.</em></span>
+                    <span class="stg-ctl"><button id="backupImport" class="btn" type="button"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5"/><path d="M4 20h16"/></svg>Import backup</button></span>
+                  </div>
+                  <input id="backupFile" type="file" accept=".json,application/json" hidden>
+                  <div class="stg-row" data-search="backup status">
+                    <span class="pf-sw-text"><em id="backupStatus" role="status"></em></span>
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            <div class="stg-page" data-page="shortcuts" hidden>
+              <div class="stg-page-head"><span class="stg-page-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6"/></svg></span><span class="stg-page-text"><h2>Shortcuts</h2><p>Keyboard shortcuts for the app and the player.</p></span></div>
+              <section class="stg-section" data-section="Keyboard">
+                <div class="stg-section-head"><h3>Keyboard</h3></div>
+                <div class="stg-card stg-card-grid">
+                  <div class="stg-row" data-search="shortcut collapse sidebar ctrl b"><span class="pf-sw-text"><b>Collapse sidebar</b></span><span class="stg-ctl"><span class="stg-kbd">Ctrl+B</span></span></div>
+                  <div class="stg-row" data-search="shortcut pages home channels highlights iptv scores ctrl 1 5"><span class="pf-sw-text"><b>Home, Channels, Highlights, IPTV, Scores</b></span><span class="stg-ctl"><span class="stg-kbd">Ctrl+1–5</span></span></div>
+                  <div class="stg-row" data-search="shortcut settings ctrl comma"><span class="pf-sw-text"><b>Settings</b></span><span class="stg-ctl"><span class="stg-kbd">Ctrl+,</span></span></div>
+                  <div class="stg-row" data-search="shortcut dark light theme ctrl d"><span class="pf-sw-text"><b>Dark / light theme</b></span><span class="stg-ctl"><span class="stg-kbd">Ctrl+D</span></span></div>
+                  <div class="stg-row" data-search="shortcut refresh feeds ctrl r"><span class="pf-sw-text"><b>Refresh feeds</b></span><span class="stg-ctl"><span class="stg-kbd">Ctrl+R</span></span></div>
+                  <div class="stg-row" data-search="shortcut search ctrl k"><span class="pf-sw-text"><b>Search</b></span><span class="stg-ctl"><span class="stg-kbd">Ctrl+K</span></span></div>
+                  <div class="stg-row" data-search="shortcut player fullscreen f"><span class="pf-sw-text"><b>Player fullscreen</b></span><span class="stg-ctl"><span class="stg-kbd">F</span></span></div>
+                  <div class="stg-row" data-search="shortcut whole app fullscreen f11"><span class="pf-sw-text"><b>Whole-app fullscreen</b></span><span class="stg-ctl"><span class="stg-kbd">F11</span></span></div>
+                  <div class="stg-row" data-search="shortcut aspect ratio a fullscreen"><span class="pf-sw-text"><b>Cycle aspect ratio (fullscreen)</b></span><span class="stg-ctl"><span class="stg-kbd">A</span></span></div>
+                  <div class="stg-row" data-search="shortcut sections home channels highlights iptv scores ctrl 1 2 3 4 5"><span class="pf-sw-text"><b>Go to section</b></span><span class="stg-ctl"><span class="stg-kbd">Ctrl+1…5</span></span></div>
+                  <div class="stg-row" data-search="shortcut close top layer dialog settings mini watch ctrl w"><span class="pf-sw-text"><b>Close top layer</b></span><span class="stg-ctl"><span class="stg-kbd">Ctrl+W</span></span></div>
+                  <div class="stg-row" data-search="shortcut close settings back esc escape"><span class="pf-sw-text"><b>Close settings / back</b></span><span class="stg-ctl"><span class="stg-kbd">Esc</span></span></div>
+                </div>
+              </section>
+            </div>
+
+            <div class="stg-page" data-page="about" hidden>
+              <div class="stg-page-head"><span class="stg-page-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg></span><span class="stg-page-text"><h2>About</h2><p>Version and updates for this install.</p></span></div>
+              <section class="stg-section" data-section="VertexTV">
+                <div class="stg-section-head"><h3>VertexTV</h3></div>
+                <div class="stg-card">
+                  <div class="stg-row stg-about-brand" data-search="about vertextv version">
+                    <img class="stg-about-mark brand-logo-light" src="assets/logo-tile-light.svg?v=vp2" alt="" draggable="false"><img class="stg-about-mark brand-logo-dark" src="assets/logo-tile-dark.svg?v=vp2" alt="" draggable="false">
+                    <span class="pf-sw-text"><b>VertexTV</b><em>Version <span id="aboutVersion">1.1.7</span> — live events, channels, highlights and scores, plus your own IPTV playlists, with HLS playback.</em></span>
+                  </div>
+                  <div class="stg-divider" aria-hidden="true"></div>
+                  <div class="stg-row" data-search="updates check version upgrade">
+                    <span class="pf-sw-text"><b>Updates</b><em id="updateStatus" role="status">Check for a newer VertexTV release.</em></span>
+                    <span class="stg-ctl"><button id="updateCheckBtn" class="btn" type="button">Check for updates</button></span>
+                  </div>
+                  <div class="stg-divider" aria-hidden="true"></div>
+                  <div class="stg-row" data-search="export logs diagnostics errors playback report debug">
+                    <span class="pf-sw-text"><b>Export logs</b><em id="exportLogsStatus" role="status">0 errors · 0 playback attempts recorded this session. No account or stream links included.</em></span>
+                    <span class="stg-ctl"><button id="exportLogsBtn" class="btn" type="button">Export logs</button></span>
+                  </div>
+                </div>
+                <p class="stg-section-note">Match lists, channels, highlights and scores come from the app's own backend feed. Streams are third-party — VertexTV does not host any stream, and links come from third-party sources freely available on the internet. Some streams go offline; if one fails, try another. No account, no sign-in. Favourites are stored only on this computer.</p>
+              </section>
+            </div>
+
+          </div>
+        </div>
+      </section>
+      <div id="resetModal" class="stg-modal-backdrop modal-backdrop" hidden>
+        <div class="stg-modal modal small" role="alertdialog" aria-modal="true" aria-labelledby="resetModalTitle" aria-describedby="resetModalText">
+          <h2 class="stg-modal-title m-title" id="resetModalTitle">Reset all settings?</h2>
+          <p class="stg-modal-sub m-sub" id="resetModalText">Theme, accent, font, playback, network and app preferences go back to defaults on this computer. Favourites, playlists and loaded data stay.</p>
+          <div class="stg-modal-row m-row right">
+            <button id="resetCancel" class="btn" type="button">Cancel</button>
+            <button id="resetConfirm" class="btn danger" type="button">Reset everything</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+  </div>
+</div>
+
+<!-- PLAYER (AniStation v0.5.2 chrome, v0.3.1 port: transparent top +
+     bottom bars over the video, app title bar above — see player.js).
+     No native title tooltips anywhere in the player (they render as
+     solid black boxes in WebKitGTK); buttons keep aria-labels only. -->
+<!-- MULTI-VIEW (Phase-0 shell): grid of up to 4 tiles + toolbar.
+     Hidden until window.MultiView.open() (multiview.js) shows it;
+     the player root below stays the single-stream player. -->
+<div id="multiview" hidden>
+  <div class="mv-toolbar">
+    <span class="mv-title">Multi-view</span>
+    <span class="spacer"></span>
+    <button id="multiviewLayoutBtn" class="btn mv-tool-btn" type="button" aria-label="Toggle multi-view layout">1+1</button>
+    <button id="multiviewClose" class="btn mv-tool-btn" type="button" aria-label="Close multi-view">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+    </button>
+  </div>
+  <div id="multiviewGrid" class="mv-grid mv-layout-2x2"></div>
+</div>
+
+<div id="player-root" hidden>
+  <div class="player-shell">
+    <video id="video" playsinline></video>
+    <!-- Freeze frame: last rendered frame held over the video box
+         during a server switch/failover until the new first frame
+         (player.js _captureFreeze), so switching never cuts to black. -->
+    <canvas id="p-freeze" hidden aria-hidden="true"></canvas>
+
+    <!-- AniFam v2.3.53 player chrome (slice 1 port, code-copied):
+         .player-sub row = back chevron + title/sub + top-right
+         cluster (LIVE badge, multi-view, settings gear — VertexTV's
+         real equivalents of AniFam's CC/cast/gear; no CC/cast here).
+         No brand, no window controls in the player (app title bar
+         above owns those). -->
+    <div class="p-chrome player-sub p-top">
+      <button id="p-back" class="p-back pbtn p-btn" type="button" aria-label="Back" title="Back (Esc)"></button>
+      <div class="player-title p-title-block">
+        <strong id="p-title" class="p-title"></strong><span id="p-sub"></span>
+      </div>
+      <span class="grow spacer"></span>
+      <div class="player-top-actions" id="p-top-actions">
+        <span id="p-live" class="live-badge" hidden>LIVE</span>
+        <button id="p-multiview" class="pbtn p-btn" type="button" aria-label="Multi-view" title="Multi-view"></button>
+        <button id="p-settings-top" class="pbtn p-btn" type="button" aria-label="Playback settings" title="Playback settings"></button>
+      </div>
+    </div>
+
+    <div class="player-spinner" id="p-spinner"></div>
+    <div class="player-stage" id="p-stage" hidden></div>
+    <div class="p-toast" id="p-toast"></div>
+    <div class="p-flash left" id="p-flash-l"></div>
+    <div class="p-flash right" id="p-flash-r"></div>
+
+    <!-- Stream error: AniFam modal/card language. Same IDs and
+         wiring as before; player.js only swaps #errTitle/#errBody
+         text and toggles .hidden. -->
+    <div id="playerError" class="player-overlay hidden" role="alertdialog" aria-labelledby="errTitle" aria-describedby="errBody">
+      <div class="err-card">
+        <div class="err-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 7.5 16.5 12 9.5 16.5Z"/><path d="M4 4l16 16"/></svg>
+        </div>
+        <div class="err-title" id="errTitle">Couldn't connect to any stream.</div>
+        <div class="err-body" id="errBody">Check your connection, then retry or choose another server.</div>
+        <div class="err-actions">
+          <button id="btnRetry" class="btn primary" type="button">Retry</button>
+          <button id="btnSwitchServer" class="btn" type="button">Choose another server</button>
+          <button id="btnBackToList" class="btn" type="button">Back</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- AniFam .player-bottom: seek row (current label, track,
+         duration/DVR-span label) then controls: play, -10s, +10s,
+         volume (hover-expanding), grow, mini, aspect, fullscreen.
+         No centre play button, no prev/next/download/subtitles. -->
+    <div class="p-chrome player-bottom p-bottom">
+      <div class="seek-row p-seek-row" id="seekRow">
+        <span class="ptime p-time" id="p-time"></span>
+        <div class="seek-track p-seek" id="p-track"><div class="seek-buffer buf" id="p-buffer"></div><div class="seek-fill fill" id="p-fill"></div><div class="seek-thumb thumb" id="p-thumb"></div><div class="seek-tip tip" id="p-tip" aria-hidden="true"><span class="seek-tip-time" id="p-tip-time">0:00</span></div></div>
+        <span class="ptime" id="p-dur"></span>
+      </div>
+      <div class="controls p-controls">
+        <button id="p-play" class="pbtn p-btn" type="button" aria-label="Play or pause" title="Play/Pause (Space)"></button>
+        <button id="p-back10" class="pbtn p-btn" type="button" aria-label="Back 10 seconds" title="Back 10 seconds"></button>
+        <button id="p-fwd10" class="pbtn p-btn" type="button" aria-label="Forward 10 seconds" title="Forward 10 seconds"></button>
+        <div class="vol-wrap">
+          <button id="p-mute" class="pbtn p-btn" type="button" aria-label="Mute" title="Mute (M)"></button>
+          <input id="p-vol" class="vol p-vol" type="range" min="0" max="100" value="100" aria-label="Volume">
+        </div>
+        <span class="grow spacer"></span>
+        <button id="p-mini" class="pbtn p-btn" type="button" aria-label="Mini player" title="Mini player"></button>
+        <button id="p-aspect" class="pbtn p-btn" type="button" aria-label="Aspect ratio" title="Aspect ratio (A)"></button>
+        <button id="p-full" class="pbtn p-btn" type="button" aria-label="Fullscreen" title="Fullscreen (F)"></button>
+      </div>
+    </div>
+
+    <!-- AniFam mini bar: play, title, restore (fullscreen glyph).
+         Close sits top-right over the picture, like the system
+         PiP X (Shihab 2026-12-25). The whole box drags
+         (player.js). -->
+    <div id="p-mini-bar" class="p-mini-bar" hidden>
+      <button id="p-mini-play" class="pbtn p-btn" type="button" aria-label="Play or pause"></button>
+      <span id="p-mini-title" class="p-mini-title"></span>
+      <button id="p-mini-restore" class="pbtn p-btn" type="button" aria-label="Expand player" title="Expand player"></button>
+    </div>
+    <button id="p-mini-close" class="pbtn p-btn p-mini-close" type="button" aria-label="Close player" title="Close player"></button>
+
+    <!-- AniFam .p-menu settings popup. VertexTV ids kept
+         (pSheet/sheetBody/pSheetPop/sheetClose/pSheetBackdrop) for
+         the wiring contract; the dropdown option list (#pSheetPop)
+         is moved inside the open field by player.js, AniFam-style
+         overlay. Outside click is swallowed by the capture handler
+         in player.js, so the backdrop stays hidden. -->
+    <div id="pSheetBackdrop" class="p-sheet-backdrop hidden"></div>
+    <div id="pSheet" class="p-menu p-sheet hidden" role="dialog" aria-label="Playback settings">
+      <div class="pm-head"><span>Playback settings</span><button id="sheetClose" class="pm-close sheet-x" type="button" aria-label="Close settings" title="Close (Esc)"></button></div>
+      <div id="sheetBody"></div>
+    </div>
+    <div id="pSheetPop" class="pm-list pm-lang-menu pm-select-menu hidden" role="listbox"></div>
+  </div>
+</div>
+
+<div id="toast" class="hidden"></div>
+<div id="toast-stack" aria-live="polite"></div>
+<div id="modal-root" hidden></div>
+<script defer src="shell.js"></script>
+<script defer src="player.js"></script>
+<script defer src="app.js"></script>
+<script defer src="mobile.js"></script>
+</body>
+</html>

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cleartext HTTP is permitted (v1.0.1 decision).
+
+     Playback goes through the in-app loopback HLS proxy
+     (http://127.0.0.1:<port>/...), and every Rust-side fetch
+     (feeds, playlists, streams, highlights) uses native sockets,
+     which Android's cleartext policy does not gate. What this file
+     gates is WebView loads: channel logos and posters from user
+     IPTV playlists are very often plain http:// on arbitrary hosts,
+     so a loopback-only allowlist silently breaks them, and there
+     is no wildcard domain-config that could cover unknown logo
+     hosts. IPTV apps generally ship cleartext-on for this reason.
+
+     Trade-off: http content the user configured (logos, and any
+     http URL the WebView is asked to load) can be observed/tampered
+     with in transit. The app's own feeds and APIs remain HTTPS;
+     Xtream credentials only travel over http when the user's own
+     panel is http, which is inherent to that panel either way.
+     Keep in sync with usesCleartextTraffic in app/build.gradle.kts
+     (this file takes precedence over the manifest attribute). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
