@@ -24,7 +24,6 @@
 //! and never deletes. The disk cache additionally holds decrypted
 //! feed JSON.
 
-mod crexify;
 mod espn;
 mod feeds;
 mod fotmob;
@@ -33,14 +32,14 @@ mod hls;
 mod iptv;
 mod last_good;
 mod livescore;
-mod livxow;
-mod maxliv;
-mod meda;
 mod net;
-mod playz;
+// Endpoint/key obfuscation: build.rs rewrites the feed-source
+// modules (crexify, livxow, maxliv, meda, playz, source) into
+// OUT_DIR with sensitive literals encoded; obf decodes once.
+mod obf;
+include!(concat!(env!("OUT_DIR"), "/obf_mods.rs"));
 mod resolve;
 mod sofascore;
-mod source;
 mod update;
 
 use feeds::ApiClient;

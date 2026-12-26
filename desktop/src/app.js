@@ -878,7 +878,7 @@ async function mockInvoke(cmd, args) {
       window.__sofaRetryDone = true;
       return Promise.resolve(true);
     case 'app_version':
-      return Promise.resolve('2.0.0');
+      return Promise.resolve('2.0.1');
     case 'resolve_stream':
     case 'resolve_channel': {
       // Fixture: c1's SD server is the known-dead one (403), so
@@ -1117,7 +1117,7 @@ async function mockInvoke(cmd, args) {
       return Promise.reject(new Error('mock: no ?mockStream= given'));
     }
     case 'check_update':
-      return Promise.resolve({ current: '2.0.0', latest: null, available: false, url: null, asset: null, os: 'windows' });
+      return Promise.resolve({ current: '2.0.1', latest: null, available: false, url: null, asset: null, os: 'windows' });
     case 'download_update':
       return Promise.resolve({ version: (args && args.version) || '', name: (args && args.asset && args.asset.name) || '', size: (args && args.asset && args.asset.size) || 0 });
     case 'cancel_update_download':
@@ -1434,7 +1434,7 @@ const state = {
   scoresCap: 60,
   heroScores: {}, // sport -> ESPN score list, feeding the row scores
   rowScoreIndex: {}, // sport -> Map("normA|normB" -> score record), for row scores
-  version: '2.0.0',
+  version: '2.0.1',
   expandedGroups: new Set(), // league names expanded past the 5-row cap
   loaded: { home: false, channels: false, highlights: false, scores: false, iptv: false },
   // Bumped on every successful feed load / favourite toggle; the
@@ -7373,11 +7373,11 @@ function featuredCarousel(slides) {
       + (league ? '<span class="pill">' + esc(league) + '</span>' : '')
       + '</div><h1>' + esc(title) + '</h1>'
       + '<p class="featured-meta-line"' + (meta ? '' : ' hidden') + '>'
-      + esc(meta) + '</p>'
+      + esc(meta) + '</p></div>'
       + '<div class="btns">' + (live
         ? '<button type="button" class="btn primary" data-feat-watch>Watch Now</button>'
         : '<span class="pill">' + esc(featuredCountdown(ev)) + '</span>')
-      + '</div></div>';
+      + '</div>';
     const watch = info.querySelector('[data-feat-watch]');
     if (watch) watch.addEventListener('click', () => playEventFastest(ev));
     dots.forEach((d, i) => d.classList.toggle('on', i === index));

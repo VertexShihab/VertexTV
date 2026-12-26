@@ -6773,11 +6773,11 @@ function featuredCarousel(slides) {
       + (league ? '<span class="pill">' + esc(league) + '</span>' : '')
       + '</div><h1>' + esc(title) + '</h1>'
       + '<p class="featured-meta-line"' + (meta ? '' : ' hidden') + '>'
-      + esc(meta) + '</p>'
+      + esc(meta) + '</p></div>'
       + '<div class="btns">' + (live
         ? '<button type="button" class="btn primary" data-feat-watch>Watch Now</button>'
         : '<span class="pill">' + esc(featuredCountdown(ev)) + '</span>')
-      + '</div></div>';
+      + '</div>';
     const watch = panel.querySelector('[data-feat-watch]');
     if (watch) watch.addEventListener('click', () => playEventFastest(ev));
     return panel;
