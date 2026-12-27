@@ -522,9 +522,10 @@
     try { P.onStreamsChanged(reason); } catch (_) { /* panel paint is best-effort */ }
   };
 
-  // Whether the player is open as a full player (not mini) — app.js
-  // routes the app-bar maximise button + title-bar double-click to
-  // fullscreen only in this state (AniStation app.js pattern).
+  // Whether the player is open as a full player (not mini). The
+  // app-bar maximise button + title-bar double-click maximise the
+  // window in every state (2026-12-27); they never route here to
+  // fullscreen.
   P.isPlayerOpen = function () {
     return !els.root.hidden && !P.mini && !P._mvAdopted;
   };
@@ -4819,6 +4820,21 @@
         // closes the sheet/player when no digit entry is pending.
         if (P._zapCancel()) return;
         if (P.menuOpen) P.closeMenu();
+        // Top layers own Esc first (bug hunt 2026-12-27): this
+        // capture handler is registered before app.js's cascade,
+        // so without yielding, Esc over search / source menu /
+        // settings / a text field closed the player as well.
+        else if (document.querySelector(
+          '#searchform.open, #sourceMenu:not(.hidden), '
+          + '#globalSearchResults:not(.hidden), .card-menu:not(.hidden), '
+          + '.upd-backdrop, #resetModal:not([hidden]), '
+          + '.pf-dd[data-open="true"]')
+          || (window.VertexShell && window.VertexShell.isSettingsOpen
+            && window.VertexShell.isSettingsOpen())
+          || ['INPUT', 'TEXTAREA', 'SELECT'].includes(
+            document.activeElement && document.activeElement.tagName)) {
+          return; // app cascade closes that layer; player stays
+        }
         // Mini is an intermediate state: first Escape restores the
         // full player, the next one closes it (AniFam cascade).
         else if (P.mini) P._exitMini();

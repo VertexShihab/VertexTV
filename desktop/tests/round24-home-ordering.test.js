@@ -319,14 +319,14 @@ test('team page wiring: one page, both kinds through the boxes', () => {
   assert.match(app, /'LaLiga', 'NS', 'Not Started', 2880, 'Round 19'/);
 });
 
-test('version 2.0.12 in every stamp', () => {
+test('version 2.0.13 in every stamp', () => {
   const conf = JSON.parse(fs.readFileSync(
     path.join(root, 'src-tauri/tauri.conf.json'), 'utf8').replace(/\r\n/g, '\n'));
-  assert.equal(conf.version, '2.0.12');
+  assert.equal(conf.version, '2.0.13');
   for (const rel of ['src-tauri/Cargo.toml', 'src/index.html',
     'src/app.js', 'src/anifam-final.js']) {
     const text = fs.readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
-    assert.ok(text.includes('2.0.12'), rel);
+    assert.ok(text.includes('2.0.13'), rel);
     assert.ok(!text.includes('0.4.40'), rel + ' stale stamp');
   }
 });

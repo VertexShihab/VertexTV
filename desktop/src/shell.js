@@ -1122,9 +1122,10 @@
       }
       var cs = document.getElementById('collapseSidebar');
       if (cs) cs.checked = collapsed;
-      /* Player mode keeps the JS dblclick-fullscreen path: the native
-         deep drag region (which maximises on double-click) steps
-         aside while the player owns the top bar. */
+      /* Detached player mode: the native deep drag region steps
+         aside while the player owns the top bar, and app.js does
+         the same double-click maximise toggle in JS. Double-click
+         never means fullscreen (2026-12-27). */
       var topbar = document.getElementById('topbar');
       if (topbar) {
         if (document.body.classList.contains('player-mode')) topbar.removeAttribute('data-tauri-drag-region');

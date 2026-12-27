@@ -878,7 +878,7 @@ async function mockInvoke(cmd, args) {
       window.__sofaRetryDone = true;
       return Promise.resolve(true);
     case 'app_version':
-      return Promise.resolve('2.0.12');
+      return Promise.resolve('2.0.13');
     case 'resolve_stream':
     case 'resolve_channel': {
       // Fixture: c1's SD server is the known-dead one (403), so
@@ -1117,7 +1117,7 @@ async function mockInvoke(cmd, args) {
       return Promise.reject(new Error('mock: no ?mockStream= given'));
     }
     case 'check_update':
-      return Promise.resolve({ current: '2.0.12', latest: null, available: false, url: null, asset: null, os: 'windows' });
+      return Promise.resolve({ current: '2.0.13', latest: null, available: false, url: null, asset: null, os: 'windows' });
     case 'download_update':
       return Promise.resolve({ version: (args && args.version) || '', name: (args && args.asset && args.asset.name) || '', size: (args && args.asset && args.asset.size) || 0 });
     case 'cancel_update_download':
@@ -1434,7 +1434,7 @@ const state = {
   scoresCap: 60,
   heroScores: {}, // sport -> ESPN score list, feeding the row scores
   rowScoreIndex: {}, // sport -> Map("normA|normB" -> score record), for row scores
-  version: '2.0.12',
+  version: '2.0.13',
   expandedGroups: new Set(), // league names expanded past the 5-row cap
   loaded: { home: false, channels: false, highlights: false, scores: false, iptv: false },
   // Bumped on every successful feed load / favourite toggle; the
@@ -2083,14 +2083,14 @@ if (els.tbWinMin && els.tbWinMax && els.tbWinClose) {
     els.tbWinMax.onclick = async () => {
       const w = tbWindow();
       if (!w) return;
-      // Maximise in player mode routes to fullscreen (AniStation app.js
-      // pattern): in the player the maximise button is a fullscreen
-      // entry, like F and the title-bar double-click. Outside the
-      // player the plain toggleMaximize still applies.
-      if (window.VertexPlayer && window.VertexPlayer.isPlayerOpen && window.VertexPlayer.isPlayerOpen()) {
-        window.VertexPlayer.toggleFullscreen();
-        return;
-      }
+      // Maximise is maximise, always — including on the watch page
+      // with the player open (user report 2026-12-27: maximise from
+      // the watch position jumped the video into fullscreen). The
+      // old AniStation routing sent this button to element
+      // fullscreen whenever isPlayerOpen(), and the watch slot
+      // counts as open, so the window never maximised there.
+      // Fullscreen stays on F / the player button / centre
+      // double-click; F11 stays whole-app fullscreen.
       try { await w.toggleMaximize(); await syncTbWinMax(); syncTbWinMaxSoon(); } catch { /* no window api */ }
     };
     els.tbWinClose.onclick = async () => { try { await tbWindow()?.close(); } catch { window.close(); } };
@@ -2118,15 +2118,18 @@ if (els.tbWinMin && els.tbWinMax && els.tbWinClose) {
   const clearTbPress = () => { tbPress = null; };
   window.addEventListener('pointerup', clearTbPress);
   window.addEventListener('pointercancel', clearTbPress);
-  els.topbar.addEventListener('dblclick', (e) => {
+  els.topbar.addEventListener('dblclick', async (e) => {
     if (e.target.closest('button, input, textarea, a, select, [data-tauri-drag-region="false"]')) return;
-    // AniFam mechanism: the deep data-tauri-drag-region maximises on
-    // double-click natively, so no JS maximise here (it would toggle
-    // twice). In the player the drag region steps aside (shell.js)
-    // and double-click = fullscreen, same entry as F.
-    if (window.VertexPlayer && window.VertexPlayer.isPlayerOpen && window.VertexPlayer.isPlayerOpen()) {
-      window.VertexPlayer.toggleFullscreen();
-    }
+    // Title-bar double-click maximises/restores the window, never
+    // fullscreen (user report 2026-12-27). With the deep
+    // data-tauri-drag-region present (watch page included — the
+    // watch slot is not player-mode) Tauri maximises natively, so
+    // JS must not toggle again. In detached player mode shell.js
+    // removes the drag region, so JS does the same toggle there.
+    if (els.topbar.getAttribute('data-tauri-drag-region') === 'deep') return;
+    const w = tbWindow();
+    if (!w) return;
+    try { await w.toggleMaximize(); await syncTbWinMax(); syncTbWinMaxSoon(); } catch { /* no window api */ }
   });
 }
 
@@ -3361,7 +3364,8 @@ function renderCustomList() {
   // nothing at all — a custom-only user is not told "No playlists".
   if (els.iptvEmpty) {
     els.iptvEmpty.classList.toggle('hidden',
-      state.iptv.playlists.length > 0 || list.length > 0);
+      state.iptv.playlists.length > 0 || list.length > 0
+      || !!state.iptvLoadFailed); // error card is the single state
   }
   els.customListBody.innerHTML = '';
   const frag = document.createDocumentFragment();
@@ -4551,7 +4555,9 @@ function snapshotUi(tab) {
         expandedGroups: [...state.expandedGroups],
       };
     case 'channels':
-      return { category: state.channelCategory, query: state.channelQuery };
+      return { category: state.channelCategory, view: state.channelView,
+        broadcaster: state.channelBroadcaster, group: state.channelGroup,
+        country: state.channelCountry, query: state.channelQuery };
     case 'highlights':
       return { query: state.hlQuery };
     case 'scores':
@@ -4585,6 +4591,10 @@ function restoreUi(tab, ui) {
     buildSportChips();
   } else if (tab === 'channels') {
     if (ui.category) state.channelCategory = ui.category;
+    if (ui.view) state.channelView = ui.view;
+    state.channelBroadcaster = ui.broadcaster || null;
+    state.channelGroup = ui.group || 'all';
+    state.channelCountry = ui.country || 'all';
     state.channelQuery = ui.query || '';
     setPageSearchValue(els.channelSearch, els.channelSearchClear, state.channelQuery);
     buildChannelChips();
@@ -4889,6 +4899,12 @@ function samePlace(a, b) {
     return !!(pa && pb && pa.key === pb.key);
   }
   if (a.tab !== b.tab) return false;
+  if (a.tab === 'channels') {
+    const ca = a.ui || {}; const cb = b.ui || {};
+    return (ca.category || 'all') === (cb.category || 'all')
+      && (ca.view || 'boxes') === (cb.view || 'boxes')
+      && (ca.broadcaster || null) === (cb.broadcaster || null);
+  }
   if (a.tab !== 'iptv') return true;
   if ((a.sub || 'list') !== (b.sub || 'list')) return false;
   const ua = a.ui || {};
@@ -4949,8 +4965,8 @@ function applyNav(entry, via) {
   restoreScroll(entry, seq);
 }
 
-function pushNav(entry) {
-  captureCurrent();
+function pushNav(entry, opts) {
+  if (!opts || !opts.skipCapture) captureCurrent();
   const cur = navStack[navIdx];
   if (cur && samePlace(cur, entry)) {
     // Collapse consecutive identical places. Re-playing the stream
@@ -5595,6 +5611,18 @@ function attachPlayerToWatch() {
   }
   root.classList.add('watch-page');
   const P = playerApi();
+  // A stale fullscreen flag must not follow the player into the
+  // watch slot: with _fsOn stuck true the slot exemption in
+  // _syncTopBars is lost and a maximised window hides the top bar
+  // + sidebar on idle, which reads as direct fullscreen on watch
+  // (user report 2026-12-27). The root is in the slot here, not
+  // the fullscreen element (that case returned above), so the
+  // flag is provably stale.
+  if (P && P._fsOn && document.fullscreenElement !== root) {
+    P._fsOn = false;
+    if (P._paintFullscreen) P._paintFullscreen();
+    if (P._applyAspect) P._applyAspect();
+  }
   if (P && P._syncPlayerTitlebar) P._syncPlayerTitlebar();
 }
 // AniFam detachPlayerRoot: root back to <body> (mini floats over
@@ -5982,7 +6010,7 @@ function watchServerBadgesHtml(s, i, index, fastest) {
   if (pingMs != null && !offline) {
     badges.push('<span class="eb">' + esc(fmtLatency(pingMs)) + '</span>');
   }
-  if (i === fastest && !offline) badges.push('<span class="eb dub">FASTEST</span>');
+  if (i === fastest && !offline) badges.push('<span class="eb dub" title="Fastest playable-proven server">FASTEST</span>');
   if (offline) badges.push('<span class="eb offline">OFFLINE</span>');
   const sub = String(s.sub || '').trim();
   if (sub && !label.toLowerCase().includes(sub.toLowerCase())
@@ -6293,11 +6321,15 @@ function wireWatchPage() {
     if (follow) {
       toggleFollowTeam(follow.dataset.watchFollow);
       paintWatchActions();
-      // Keep keyboard place: the repainted pill takes focus back.
-      const again = els.watchActions
-        && els.watchActions.querySelector('[data-watch-follow="'
-          + follow.dataset.watchFollow.replace(/"/g, '\\"') + '"]');
-      if (again && typeof again.focus === 'function') again.focus();
+      // Keep keyboard place only for keyboard activation
+      // (detail 0): mouse click must not leave Space armed to
+      // unfollow instead of pausing (bug hunt 2026-12-27).
+      if (e.detail === 0) {
+        const again = els.watchActions
+          && els.watchActions.querySelector('[data-watch-follow="'
+            + follow.dataset.watchFollow.replace(/"/g, '\\"') + '"]');
+        if (again && typeof again.focus === 'function') again.focus();
+      } else if (document.activeElement) document.activeElement.blur();
       return;
     }
     if (t.closest('[data-watch-mv]')) {
@@ -6308,10 +6340,12 @@ function wireWatchPage() {
     if (chip) {
       watchSession.chip = chip.dataset.watchChip;
       paintWatchSchedule();
-      const again = els.watchScheduleHost
-        && els.watchScheduleHost.querySelector('[data-watch-chip="'
-          + watchSession.chip + '"]');
-      if (again && typeof again.focus === 'function') again.focus();
+      if (e.detail === 0) {
+        const again = els.watchScheduleHost
+          && els.watchScheduleHost.querySelector('[data-watch-chip="'
+            + watchSession.chip + '"]');
+        if (again && typeof again.focus === 'function') again.focus();
+      } else if (document.activeElement) document.activeElement.blur();
       return;
     }
     const server = t.closest('[data-watch-server]');
@@ -8859,6 +8893,11 @@ function channelScrollRestore(key) {
 
 function selectChannelCategory(value) {
   if (state.channelView === 'boxes') channelScrollSave('boxes');
+  // Drill-in is a nav place: topbar Back returns to the category
+  // grid, not the previous tab (bug hunt 2026-12-27). Capture the
+  // grid state into the current entry before changing it.
+  const drill = value !== 'all' && state.tab === 'channels' && !watchMounted();
+  if (drill) captureCurrent();
   state.channelCategory = value;
   state.channelGroup = 'all';
   state.channelBroadcaster = null;
@@ -8871,11 +8910,19 @@ function selectChannelCategory(value) {
     state.channelView = 'list';
   }
   renderChannels();
-  scheduleNavReplace();
+  if (drill) pushNav(viewEntry('channels'), { skipCapture: true });
+  else scheduleNavReplace();
   loadLazyChannelCategory(value);
 }
 
 function channelBack() {
+  const cur = navStack[navIdx];
+  if (cur && cur.kind === 'view' && cur.tab === 'channels'
+      && cur.ui && ((cur.ui.category && cur.ui.category !== 'all') || cur.ui.broadcaster)
+      && navIdx > 0) {
+    goBack();
+    return;
+  }
   if (state.channelView === 'list' && state.source === 'meda' && state.channelBroadcaster) {
     state.channelBroadcaster = null;
     state.channelView = 'broadcasters';
@@ -9283,11 +9330,12 @@ function renderBroadcasters() {
       + `<span class="broadcaster-count">${rec.count} channel${rec.count === 1 ? '' : 's'}</span>`;
     b.addEventListener('click', () => {
       channelScrollSave('broadcasters');
+      captureCurrent();
       state.channelBroadcaster = rec.name;
       state.channelView = 'list';
       renderChannels();
       if (els.mainScroll) els.mainScroll.scrollTop = 0;
-      scheduleNavReplace();
+      pushNav(viewEntry('channels'), { skipCapture: true });
     });
     els.channelGrid.appendChild(b);
   });
@@ -9325,8 +9373,14 @@ function renderChannels() {
   if (list.length > 0 || !state.loaded.channels) els.channelEmpty.classList.add('hidden');
   else if (state.channelLazyLoading.has(state.channelCategory)) els.channelEmpty.classList.add('hidden');
   else {
-    quietEmptyInto(els.channelEmpty, 'Channels not available!',
-      'Try another category or search.', 'search');
+    if (state.channelQuery.trim()) {
+      quietEmptyInto(els.channelEmpty,
+        `No channels match “${state.channelQuery.trim()}”.`,
+        'Try a different search.', 'search');
+    } else {
+      quietEmptyInto(els.channelEmpty, 'Channels not available!',
+        'Try another category.', 'search');
+    }
   }
   const prevHeight = els.channelGrid.offsetHeight || 0;
   els.channelGrid.innerHTML = '';
@@ -9459,6 +9513,17 @@ function playHighlight(h) {
 
 function renderHighlights() {
   clearNoAnim(els.hlGrid);
+  // Header count follows the search filter (bug hunt 2026-12-27).
+  if (state.loaded.highlights && els.hlStatus) {
+    const q0 = state.hlQuery.trim().toLowerCase();
+    const n = q0 ? state.highlights.filter((h) => {
+      const f = hlFields(h);
+      return [f.title, f.t1, f.t2, f.tourn].join(' ').toLowerCase().includes(q0);
+    }).length : state.highlights.length;
+    els.hlStatus.textContent = `${n} highlight${n === 1 ? '' : 's'}`
+      + (q0 ? ` of ${state.highlights.length}` : '')
+      + (MOCK ? ' · demo data (no desktop shell)' : '');
+  }
   const q = state.hlQuery.trim().toLowerCase();
   const list = state.highlights.filter((h) => {
     if (!q) return true;
@@ -9545,7 +9610,7 @@ async function loadHighlights(force, quiet) {
         else renderHighlights();
       }
     }
-    els.hlStatus.textContent = `${state.highlights.length} highlights${MOCK ? ' · demo data (no desktop shell)' : ''}`;
+    if (!state.hlQuery.trim()) els.hlStatus.textContent = `${state.highlights.length} highlight${state.highlights.length === 1 ? '' : 's'}${MOCK ? ' · demo data (no desktop shell)' : ''}`;
   } catch (e) {
     if (src !== state.source) return; // switched mid-load: discard
     els.hlLoading.classList.add('hidden');
@@ -9555,7 +9620,7 @@ async function loadHighlights(force, quiet) {
     }
     feedError(els.hlError, 'Could not load highlights', e,
       () => loadHighlights(true), 'btnRetryHl');
-    els.hlStatus.textContent = 'Highlights failed to load — check your connection and retry.';
+    els.hlStatus.textContent = ''; // error card below is the single state
   }
   })();
   loadInFlight.highlights = run;
@@ -9847,6 +9912,8 @@ function renderScores() {
     items.push({ sport: entry.sport, m: entry.m, f, cls,
       league: scoreLeague(entry.m) });
   });
+  state.scoresShownCount = items.length;
+  paintScoreStatus();
   const groups = [];
   const byKey = {};
   items.forEach((it) => {
@@ -12643,7 +12710,10 @@ function scoreRow(it, grouped) {
   return item;
 }
 function scoresStatusLine() {
-  const n = (state.scoresData || []).length;
+  const total = (state.scoresData || []).length;
+  const shown = state.scoresShownCount;
+  const n = (state.scoreFilter !== 'all' && shown != null && shown !== total)
+    ? shown + ' of ' + total : total;
   const origin = {
     sofascore: 'Sofascore', livescore: 'Livescore', espn: 'ESPN',
     'sofascore-cache': 'cached Sofascore',
@@ -12654,7 +12724,7 @@ function scoresStatusLine() {
     : ' · ' + new Date(scoresDateKey(state.scoreDateOffset)
         .replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3'))
         .toLocaleDateString([], { day: 'numeric', month: 'short' });
-  return n + ' score' + (n === 1 ? '' : 's')
+  return n + ' score' + (total === 1 ? '' : 's')
     + (origin ? ' · ' + origin : '') + when
     + (state.scoresDiag ? ' · ' + state.scoresDiag : '')
     + (MOCK ? ' · demo data (no desktop shell)' : '');
@@ -13056,6 +13126,7 @@ async function loadIptvPlaylists() {
     if (seq !== iptvListLoadSeq) return;
     state.iptv.playlists = Array.isArray(list) ? list : [];
     state.loaded.iptv = true;
+    state.iptvLoadFailed = false;
     feedOk('iptvError');
     // Only repaint the list surface; a background revalidate must
     // not yank a browse/form the user already opened.
@@ -13064,6 +13135,7 @@ async function loadIptvPlaylists() {
   } catch (e) {
     if (seq !== iptvListLoadSeq) return;
     if (state.loaded.iptv) return; // cached list stays; refresh retries later
+    state.iptvLoadFailed = true;
     feedError(els.iptvError, 'Could not load playlists', e,
       () => loadIptvPlaylists(), 'btnRetryIptv');
     els.iptvStatus.textContent = 'Playlists failed to load.';

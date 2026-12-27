@@ -1325,7 +1325,7 @@
     opts = opts || {};
     var report = {
       generatedAt: new Date().toISOString(),
-      app: { name: 'VertexTV', version: sanitizeText(opts.appVersion || '2.0.12', 40) },
+      app: { name: 'VertexTV', version: sanitizeText(opts.appVersion || '2.0.13', 40) },
       webView: {
         userAgent: sanitizeText(navigator.userAgent || '', 400),
         platform: sanitizeText(navigator.platform || '', 80),
@@ -1541,14 +1541,14 @@
     function paintCounts() {
       if (!exportStatus) return;
       var c = diagnosticsCounts(); var t = timingSummary();
-      exportStatus.textContent = 'First paint ' + (t.firstPaintMs == null ? '—' : t.firstPaintMs + ' ms') + ' · first frame ' + (t.firstFrameMs == null ? '—' : t.firstFrameMs + ' ms') + ' · ' + c.errors + ' errors · ' + c.attempts +
-        ' playback attempts recorded this session. No account or stream links included.';
+      exportStatus.textContent = 'First paint ' + (t.firstPaintMs == null ? '—' : t.firstPaintMs + ' ms') + ' · first frame ' + (t.firstFrameMs == null ? '—' : t.firstFrameMs + ' ms') + ' · ' + c.errors + (c.errors === 1 ? ' error' : ' errors') + ' · ' + c.attempts +
+        (c.attempts === 1 ? ' playback attempt' : ' playback attempts') + ' recorded this session. No account or stream links included.';
     }
     paintCounts();
     if (exportBtn) {
       exportBtn.addEventListener('click', function () {
         var counts = exportLogs({
-          appVersion: '2.0.12',
+          appVersion: '2.0.13',
           settings: {
             theme: document.documentElement.dataset.themePref || theme(),
             resolvedTheme: theme(),
@@ -1560,8 +1560,8 @@
           }
         });
         if (exportStatus) {
-          exportStatus.textContent = 'Exported ' + counts.errors + ' errors · ' +
-            counts.attempts + ' playback attempts.';
+          exportStatus.textContent = 'Exported ' + counts.errors + (counts.errors === 1 ? ' error' : ' errors') + ' · ' +
+            counts.attempts + (counts.attempts === 1 ? ' playback attempt.' : ' playback attempts.');
         }
         toast('Diagnostics log exported.');
       });

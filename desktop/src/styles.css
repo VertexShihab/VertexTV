@@ -1377,6 +1377,7 @@ body.player-window-fullscreen #player-root:not(.mini) {
 #player-root.clean .p-behind.p-chrome { opacity: 0; pointer-events: none; }
 #player-root .quality-badge {
   position: absolute; bottom: 102px; right: 20px; z-index: 6;
+  pointer-events: auto; /* generic .quality-badge rule disables it (card badges) */
   display: inline-flex; align-items: center; gap: 6px;
   background: rgba(16, 13, 20, 0.55); color: #fff;
   border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 999px;
@@ -1649,7 +1650,7 @@ body.player-window-fullscreen #player-root:not(.mini) {
 .pm-lang-btn.on .pm-lang-chev { transform: rotate(180deg); }
 .pm-list {
   margin-top: calc(var(--pm-u) * 1);
-  max-height: calc(var(--pm-u) * 15.5);
+  max-height: min(calc(var(--pm-u) * 26), 42cqh);
   overflow-y: auto; display: flex; flex-direction: column; gap: 2px;
   border: 1px solid var(--line); border-radius: var(--r-sm);
   padding: calc(var(--pm-u) * 0.55);
