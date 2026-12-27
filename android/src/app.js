@@ -1288,7 +1288,7 @@ const state = {
   scoresCap: 60,
   heroScores: {}, // sport -> ESPN score list, feeding the row scores
   rowScoreIndex: {}, // sport -> Map("normA|normB" -> score record), for row scores
-  version: '2.0.15',
+  version: '2.0.16',
   expandedGroups: new Set(), // league names expanded past the 5-row cap
   loaded: { home: false, channels: false, highlights: false, scores: false, iptv: false },
   // Bumped on every successful feed load / favourite toggle; the
@@ -6006,7 +6006,17 @@ function buildSportChips() {
   const sports = [...new Set(
     [...state.events.live, ...state.events.upcoming, ...state.events.ended]
       .map((e) => (e.sport && e.sport.name) || 'Other'),
-  )].sort();
+  )].sort((a, b) => {
+    /* Shihab 2026-12-28: Football, then Cricket first after
+       All sports; the rest stay alphabetical. */
+    const rank = (s) => {
+      const n = String(s).toLowerCase();
+      if (n === 'football' || n === 'soccer') return 0;
+      if (n === 'cricket') return 1;
+      return 2;
+    };
+    return rank(a) - rank(b) || a.localeCompare(b);
+  });
   els.sportChips.innerHTML = '';
   const mk = (value, label) => {
     const b = document.createElement('button');
@@ -9739,11 +9749,18 @@ function paintScoreDetail(panel, it, detail) {
     scorers[side].push(esc(ev.player)
       + (detailMinute(ev) ? ' ' + esc(detailMinute(ev)) : ''));
   });
+  // Match page option tabs like team/player pages (Shihab
+  // 2026-12-28): Details / Lineup / Events / Statistics, one
+  // panel at a time instead of one long scroll. Data is
+  // already loaded, switching is instant, no refetch.
+  const keepTabEl = panel.querySelector('[data-score-tab].on');
+  const keepTab = keepTabEl ? keepTabEl.getAttribute('data-score-tab') : null;
   let html = '<div class="score-detail-head"><span>Match detail</span>'
     + '<span class="score-detail-src">Sofascore'
     + (MOCK ? ' · demo data' : '') + '</span></div>';
+  let goalsHtml = '';
   if (scorers.home.length || scorers.away.length) {
-    html += '<section class="score-box"><div class="score-box-head"><h3>Goals</h3></div><div class="score-scorers">'
+    goalsHtml += '<section class="score-box"><div class="score-box-head"><h3>Goals</h3></div><div class="score-scorers">'
       + '<div><b>' + esc(it.f.t1) + '</b>'
       + (scorers.home.length
         ? scorers.home.map((s) => '<span>' + s + '</span>').join('')
@@ -9753,8 +9770,9 @@ function paintScoreDetail(panel, it, detail) {
         ? scorers.away.map((s) => '<span>' + s + '</span>').join('')
         : '<span class="muted">No goals</span>') + '</div></div></section>';
   }
+  let eventsHtml = '';
   if (events.length) {
-    html += '<section class="score-box"><div class="score-box-head"><h3>Events</h3></div><div class="score-events">' + events.map((ev) => {
+    eventsHtml += '<section class="score-box"><div class="score-box-head"><h3>Events</h3></div><div class="score-events">' + events.map((ev) => {
       const side = detailSide(ev, it);
       const label = detailTypeLabel(ev.type);
       const isSub = String(ev.type || '').toLowerCase().indexOf('sub') === 0;
@@ -9782,10 +9800,11 @@ function paintScoreDetail(panel, it, detail) {
         + score + '</span></div>';
     }).join('') + '</div></section>';
   }
-  if (hasLineups) html += scoreLineupsHtml(lineups, it, events);
-  html += scoreH2hHtml(detail && detail.h2h, it);
+  const lineupsHtml = hasLineups ? scoreLineupsHtml(lineups, it, events) : '';
+  const h2hHtml = scoreH2hHtml(detail && detail.h2h, it);
+  let statsHtml = '';
   if (stats.length) {
-    html += '<section class="score-box"><div class="score-box-head"><h3>Statistics</h3></div><div class="score-stats">' + stats.map((st) => {
+    statsHtml += '<section class="score-box"><div class="score-box-head"><h3>Statistics</h3></div><div class="score-stats">' + stats.map((st) => {
       const h = scoreNum(st.home); const a = scoreNum(st.away);
       const total = (h != null && a != null) ? Math.abs(h) + Math.abs(a) : 0;
       const hw = total > 0 ? Math.round((Math.abs(h) / total) * 100) : 50;
@@ -9800,6 +9819,18 @@ function paintScoreDetail(panel, it, detail) {
         + '</div>';
     }).join('') + '</div></section>';
   }
+  const emptyNote = (text) => '<section class="score-box">'
+    + '<p class="score-detail-note">' + text + '</p></section>';
+  html += scoreTabsHtml([
+    { key: 'details', label: 'Details',
+      html: (goalsHtml + h2hHtml) || emptyNote('No match details available yet.') },
+    { key: 'lineup', label: 'Lineup',
+      html: lineupsHtml || emptyNote('Lineups not available yet.') },
+    { key: 'events', label: 'Events',
+      html: eventsHtml || emptyNote('No events yet.') },
+    { key: 'statistics', label: 'Statistics',
+      html: statsHtml || emptyNote('Statistics not available yet.') },
+  ], keepTab);
   if (paintHtmlQuiet(panel, html)) {
     bindScoreMatchRows(panel);
     bindScoreSubLinks(panel);
@@ -10345,18 +10376,19 @@ function scoreBoxHtml(title, inner, note) {
 // video): one page, sticky tab bar under the back bar, tapping
 // an option swaps only its panel — data already loaded, so the
 // switch is instant and nothing refetches.
-function scoreTabsHtml(tabs) {
+function scoreTabsHtml(tabs, activeKey) {
   const list = tabs.filter((t) => t && t.html != null);
+  const active = Math.max(0, list.findIndex((t) => t.key === activeKey));
   return '<div class="score-tabs" data-score-tabs>'
     + '<div class="score-tabbar" role="tablist">'
     + list.map((t, i) => '<button type="button" role="tab" '
-      + 'class="score-tab' + (i === 0 ? ' on' : '') + '" '
+      + 'class="score-tab' + (i === active ? ' on' : '') + '" '
       + 'data-score-tab="' + esc(t.key) + '" aria-selected="'
-      + (i === 0) + '">' + esc(t.label) + '</button>').join('')
+      + (i === active) + '">' + esc(t.label) + '</button>').join('')
     + '</div>'
     + list.map((t, i) => '<div class="score-tab-panel" role="tabpanel" '
       + 'data-score-panel="' + esc(t.key) + '"'
-      + (i === 0 ? '' : ' hidden') + '>' + t.html + '</div>').join('')
+      + (i === active ? '' : ' hidden') + '>' + t.html + '</div>').join('')
     + '</div>';
 }
 function bindScoreTabs(root) {

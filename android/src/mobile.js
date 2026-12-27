@@ -242,7 +242,9 @@
   });
   moreBackdrop.querySelectorAll('[data-m-cat]').forEach(function (row) {
     row.addEventListener('click', function () {
-      closeMore();
+      /* Settings first, More second: closing the opaque More page
+         before the settings page painted flashed the homepage
+         in between (Shihab's video 2026-12-28, every category). */
       if (window.VertexShell && window.VertexShell.openSettings) {
         window.VertexShell.openSettings();
         if (window.VertexShell.goSettingsCat) {
@@ -251,6 +253,7 @@
       } else {
         clickSideTab('settings');
       }
+      closeMore();
       syncChromeSoon();
     });
   });

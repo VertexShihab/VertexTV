@@ -30,8 +30,8 @@ test('crate root loads transformed modules from OUT_DIR', () => {
   assert.ok(!/^mod crexify;/m.test(main));
 });
 
-test('version stamps are 2.0.15', () => {
-  assert.ok(read('src-tauri/Cargo.toml').includes('version = "2.0.15"'));
-  assert.ok(read('src-tauri/tauri.conf.json').includes('"version": "2.0.15"'));
-  assert.ok(read('src/index.html').includes('id="sideVersion">2.0.15<'));
+test('version stamps are 2.0.16', () => {
+  assert.ok(read('src-tauri/Cargo.toml').includes('version = "2.0.16"'));
+  assert.ok(read('src-tauri/tauri.conf.json').includes('"version": "2.0.16"'));
+  assert.ok(read('src/index.html').includes('id="sideVersion">2.0.16<'));
 });

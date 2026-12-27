@@ -65,6 +65,7 @@
     root.dataset.theme = next;
     paintThemeBtn();
     syncThemeSeg();
+    if (typeof syncChromeValues === 'function') syncChromeValues();
   }
   function setThemePref(next) {
     if (['auto', 'dark', 'light'].indexOf(next) < 0) return;
@@ -125,7 +126,19 @@
   }
   function syncChromeValues() {
     var fontName = (FONTS.filter(function (f) { return f.id === currentFont; })[0] || FONTS[0]).name;
-    [['navFontValue', fontName], ['jumpFontValue', fontName]].forEach(function (pair) {
+    var selText = function (id) {
+      var el = document.getElementById(id);
+      if (!el) return '';
+      var opt = el.options && el.options[el.selectedIndex];
+      return opt ? opt.textContent : (el.value || '');
+    };
+    var about = document.getElementById('aboutVersion');
+    [['navFontValue', fontName], ['jumpFontValue', fontName],
+     ['navQualityValue', selText('qualityPref')],
+     ['navSourceValue', selText('sourcePref')],
+     ['navThemeValue', themePref.charAt(0).toUpperCase() + themePref.slice(1)],
+     ['navAboutValue', about ? 'v' + about.textContent.trim() : '']
+    ].forEach(function (pair) {
       var el = document.getElementById(pair[0]);
       if (el) el.textContent = pair[1];
     });

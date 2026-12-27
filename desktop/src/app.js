@@ -878,7 +878,7 @@ async function mockInvoke(cmd, args) {
       window.__sofaRetryDone = true;
       return Promise.resolve(true);
     case 'app_version':
-      return Promise.resolve('2.0.15');
+      return Promise.resolve('2.0.16');
     case 'resolve_stream':
     case 'resolve_channel': {
       // Fixture: c1's SD server is the known-dead one (403), so
@@ -1117,7 +1117,7 @@ async function mockInvoke(cmd, args) {
       return Promise.reject(new Error('mock: no ?mockStream= given'));
     }
     case 'check_update':
-      return Promise.resolve({ current: '2.0.15', latest: null, available: false, url: null, asset: null, os: 'windows' });
+      return Promise.resolve({ current: '2.0.16', latest: null, available: false, url: null, asset: null, os: 'windows' });
     case 'download_update':
       return Promise.resolve({ version: (args && args.version) || '', name: (args && args.asset && args.asset.name) || '', size: (args && args.asset && args.asset.size) || 0 });
     case 'cancel_update_download':
@@ -1434,7 +1434,7 @@ const state = {
   scoresCap: 60,
   heroScores: {}, // sport -> ESPN score list, feeding the row scores
   rowScoreIndex: {}, // sport -> Map("normA|normB" -> score record), for row scores
-  version: '2.0.15',
+  version: '2.0.16',
   expandedGroups: new Set(), // league names expanded past the 5-row cap
   loaded: { home: false, channels: false, highlights: false, scores: false, iptv: false },
   // Bumped on every successful feed load / favourite toggle; the
@@ -6515,7 +6515,17 @@ function buildSportChips() {
   const sports = [...new Set(
     [...state.events.live, ...state.events.upcoming, ...state.events.ended]
       .map((e) => (e.sport && e.sport.name) || 'Other'),
-  )].sort();
+  )].sort((a, b) => {
+    /* Shihab 2026-12-28: Football, then Cricket first after
+       All sports; the rest stay alphabetical (same as Android). */
+    const rank = (s) => {
+      const n = String(s).toLowerCase();
+      if (n === 'football' || n === 'soccer') return 0;
+      if (n === 'cricket') return 1;
+      return 2;
+    };
+    return rank(a) - rank(b) || a.localeCompare(b);
+  });
   els.sportChips.innerHTML = '';
   const mk = (value, label) => {
     const b = document.createElement('button');
