@@ -1,4 +1,4 @@
-// Round 35 (v2.0.4 local): coach photo — Sofascore manager
+// Round 35 (v2.0.5 local): coach photo — Sofascore manager
 // image endpoint (manager/{id}/image, probed 2026-12-24 Flick
 // 793676 -> 200 webp; player/{id} 404s), real photo in Squad
 // coach + Details + lineup coach, initials fallback.

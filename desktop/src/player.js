@@ -2198,6 +2198,16 @@
             liveCatchup: { enabled: false }, // 1x lock: no catch-up speed-up
             abr: {
               initialBitrate: { video: Math.min(P._dashInitialVideoKbps(), 400), audio: 128 },
+              // Auto cap 4200 kbps + safety factors (2026-12-27 live
+              // test, PlayZ cricket): these DASH ladders top out at
+              // 8.2 Mbps for 720p; segment TTFB from Sylhet is
+              // ~1-2 s, so the top rung's 2 MB segments land slower
+              // than realtime and the buffer never builds (Tapmad
+              // HLS, lower rung + conservative ABR, played fine).
+              // Manual quality pick / non-Auto pref lifts the cap.
+              maxBitrate: { video: (P.qualityPref === 'auto' && P.qualityPick == null) ? 4200 : -1, audio: -1 },
+              throughput: { bandwidthSafetyFactor: 0.6 },
+              rules: { insufficientBufferRule: { active: true, parameters: { throughputSafetyFactor: 0.5 } } },
               autoSwitchBitrate: { video: true, audio: true },
             },
           },
@@ -2446,7 +2456,10 @@
   // Quality / audio selection, engine-agnostic: hls.js levels and
   // dash.js bitrate-info lists are both indexed the same way.
   P._setQualityAuto = function () {
-    if (P.dash) P._dashSetAuto(true);
+    if (P.dash) {
+      P._dashSetAuto(true);
+      try { P.dash.updateSettings({ streaming: { abr: { maxBitrate: { video: 4200 } } } }); } catch (_) {}
+    }
     else if (P.hls) P.hls.currentLevel = -1;
     P.qualityPick = null;
     P._paintQualityBadge(); // AUTO tag returns
@@ -2455,6 +2468,7 @@
   P._setQualityLevel = function (i) {
     i = P._guardTopLock(i);
     if (P.dash) {
+      try { P.dash.updateSettings({ streaming: { abr: { maxBitrate: { video: -1 } } } }); } catch (_) {}
       P._dashSetAuto(false);
       P._dashSetLevel(i);
     } else if (P.hls) P.hls.currentLevel = i;
