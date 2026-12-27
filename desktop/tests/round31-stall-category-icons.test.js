@@ -1,8 +1,8 @@
 const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');
 const player=fs.readFileSync('src/player.js','utf8').replace(/\r\n/g, '\n'),app=fs.readFileSync('src/app.js','utf8').replace(/\r\n/g, '\n'),css=fs.readFileSync('src/anifam-final.css','utf8').replace(/\r\n/g, '\n');
-test('stall ladder 10 ABR 20 loader kick 30 switch, timer no direct',()=>{
- assert.match(player,/_watchLowRsSince > 10000/);
- assert.match(player,/now - P\._watchLastAdvance <= 10000/);
+test('stall ladder HLS 10 / DASH 6 ABR, loader kick, switch, timer no direct',()=>{
+ assert.match(player,/_watchLowRsSince > \(P\.dash \? 6000 : 10000\)/);
+ assert.match(player,/now - P\._watchLastAdvance <= \(P\.dash \? 6000 : 10000\)/);
  const trip=player.slice(player.indexOf('P._watchdogTrip ='),player.indexOf('P._dropOneLevel ='));
  assert.match(trip,/_dropOneLevel\(\) \|\| P\._capAutoOneLevel\(\)/);
  assert.match(trip,/20 s rung: kick the loader[\s\S]*P\._resyncLive\(\)/);

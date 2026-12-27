@@ -182,7 +182,9 @@
   // playhead, liveSyncDuration 16 s, startLevel -1 (auto),
   // capLevelToPlayerSize, ABR bandwidth factors 0.9 / 0.75,
   // fragLoadingMaxRetry 6, lowLatencyMode off (regular HLS, no
-  // part-chasing). DASH: liveDelay 16, bufferTimeAtTopQuality 50.
+  // part-chasing). DASH (ExoPlayer/LivXow class, v2.0.9):
+  // balanced liveDelay 30, bufferTimeDefault 60,
+  // bufferTimeAtTopQuality 90; low/high scale around it.
   // Low trades cushion for a closer live edge; High trades start
   // latency for a deeper cushion. The DVR/ABR keys are common to
   // every preset — buffer preference must not silently kill the
@@ -220,19 +222,19 @@
     low: {
       hls: { ...HLS_COMMON, maxBufferLength: 15, maxMaxBufferLength: 30,
         maxBufferSize: 30 * 1000 * 1000, liveSyncDuration: 10 },
-      dash: { liveDelay: 8, bufferTimeAtTopQuality: 15, bufferTimeDefault: 10 },
+      dash: { liveDelay: 15, bufferTimeAtTopQuality: 45, bufferTimeDefault: 30 },
       mpegts: { enableStashBuffer: true, stashInitialSize: 128 * 1024 },
     },
     balanced: {
       hls: { ...HLS_COMMON, maxBufferLength: 60, maxMaxBufferLength: 120,
         maxBufferSize: 90 * 1000 * 1000, liveSyncDuration: 16 },
-      dash: { liveDelay: 16, bufferTimeAtTopQuality: 50, bufferTimeDefault: 30 },
+      dash: { liveDelay: 30, bufferTimeAtTopQuality: 90, bufferTimeDefault: 60 },
       mpegts: null, // no config argument: the v0.4.2 createPlayer call
     },
     high: {
       hls: { ...HLS_COMMON, maxBufferLength: 90, maxMaxBufferLength: 180,
         maxBufferSize: 120 * 1000 * 1000, liveSyncDuration: 24 },
-      dash: { liveDelay: 20, bufferTimeAtTopQuality: 60, bufferTimeDefault: 40 },
+      dash: { liveDelay: 45, bufferTimeAtTopQuality: 120, bufferTimeDefault: 90 },
       mpegts: { enableStashBuffer: true, stashInitialSize: 1024 * 1024 },
     },
   };
@@ -1601,7 +1603,7 @@
       if (P._diag && P._diag.tFirstFrame
         && !P._recoverActive && !P._loadInFlight && !P._errorVisible) {
         if (!P._watchLowRsSince) P._watchLowRsSince = now;
-        else if (now - P._watchLowRsSince > (P._isMobile() ? 10000 : 20000)) {
+        else if (now - P._watchLowRsSince > (P.dash ? 6000 : (P._isMobile() ? 10000 : 20000))) {
           P._watchLowRsSince = now;
           P._watchdogTrip(now);
         }
@@ -1663,6 +1665,28 @@
       P._watchLastBuf = buf;
       P._watchLastAdvance = now;
       if (normalAdvance) P._noteProgress(now);
+      // DASH low-cushion guard (v2.0.9): with a 30 s live delay a
+      // sustainable rung builds cushion well past 6 s; one that
+      // leaves cushion under 6 s for 6 s (15 s after first frame,
+      // so startup build-up is exempt) is cycling slower than
+      // realtime and will stall — drop the cap now instead of
+      // waiting for the frozen-playhead ladder. A dropped cap
+      // lifts one rung after 90 s with cushion over 15 s.
+      if (P.dash && P.ctx && P.ctx.isLive && P._diag && P._diag.tFirstFrame
+          && now - P._diag.tFirstFrame > 15000 && bufLen) {
+        const cushion = buf - t;
+        if (cushion < 6) {
+          if (!P._dashLowCushionSince) P._dashLowCushionSince = now;
+          else if (now - P._dashLowCushionSince >= 6000) {
+            P._dashLowCushionSince = now;
+            P._dashEarlyDrop(now);
+          }
+        } else if (cushion >= 10) {
+          P._dashLowCushionSince = 0;
+          if (P._dashCapKbps < 2500 && cushion > 15
+              && P._dashCapAt && now - P._dashCapAt > 90000) P._liftDashCap(now);
+        }
+      }
       // An Auto ABR cap set by a watchdog trip lifts once the stream has
       // been healthy (forward buffer > 10 s) for 90 s after the cap: a
       // transient dip must not pin the rest of the match at a low level.
@@ -1674,7 +1698,7 @@
       // accumulate into an error card over live playback.
       return;
     }
-    if (now - P._watchLastAdvance <= 10000) return;
+    if (now - P._watchLastAdvance <= (P.dash ? 6000 : 10000)) return;
     // No progress for > 10 s. While a recovery/load is in flight the
     // stall timer owns escalation — except as a backstop: an acted
     // recovery or a load that produced no progress for 25 s at
@@ -1730,7 +1754,7 @@
       // chance instead of being discarded by a seek.
       const dropped = P._dropOneLevel() || P._capAutoOneLevel() || P._dropDashCap();
       if (!dropped) P._toast('Buffering…');
-      P._armStallTimer(20000);
+      P._armStallTimer(P.dash ? 10000 : 20000);
     } else if (P._watchTrips === 2) {
       // No catch-up (user rule): a buffering stall resumes at 1x
       // from the stopped point, however far behind live it now
@@ -1757,7 +1781,7 @@
         P._paintTime();
       }
       P._toast('Buffering…');
-      P._armStallTimer(20000);
+      P._armStallTimer(P.dash ? 10000 : 20000);
     } else {
       // Third trip: escalate through the shared ladder so a
       // framed stall refreshes the SAME server once (fresh
@@ -1770,14 +1794,56 @@
   };
 
   P._dashCapKbps = 2500;
+  P._dashCapAt = 0;
+  P._dashLowCushionSince = 0;
+  P._resetDashCap = function () {
+    P._dashCapKbps = 2500;
+    P._dashCapAt = 0;
+    P._dashLowCushionSince = 0;
+  };
   P._dropDashCap = function () {
     if (!P.dash || P.qualityPick != null) return false;
-    const next = P._dashCapKbps > 1500 ? 1500 : (P._dashCapKbps > 800 ? 800 : 0);
+    const next = P._dashCapKbps > 1500 ? 1500
+      : (P._dashCapKbps > 800 ? 800 : (P._dashCapKbps > 400 ? 400 : 0));
     if (!next) return false;
     P._dashCapKbps = next;
+    P._dashCapAt = performance.now();
     try { P.dash.updateSettings({ streaming: { abr: { maxBitrate: { video: next } } } }); } catch (_) { return false; }
     P._toast('Dropped quality \u2014 connection is slow');
     return true;
+  };
+  // Early (pre-stall / just-stalled) DASH downswitch, shared by
+  // the low-cushion guard and the waiting handler. 20 s cooldown
+  // so one bad patch drops one rung, not the whole ladder.
+  P._dashEarlyDrop = function (now) {
+    if (!P.dash || P.qualityPick != null) return false;
+    if (P._dashCapAt && now - P._dashCapAt < 20000) return false;
+    return P._dropDashCap();
+  };
+  P._liftDashCap = function (now) {
+    if (!P.dash || P.qualityPick != null || P._dashCapKbps >= 2500) return false;
+    const next = P._dashCapKbps < 800 ? 800 : (P._dashCapKbps < 1500 ? 1500 : 2500);
+    P._dashCapKbps = next;
+    P._dashCapAt = now;
+    try { P.dash.updateSettings({ streaming: { abr: { maxBitrate: { video: next } } } }); } catch (_) { return false; }
+    return true;
+  };
+
+  // A DASH stall that is still frozen 3 s after `waiting` drops
+  // the cap immediately — the watchdog ladder's first rung was
+  // 10 s (PC) / 20 s (Android) of frozen picture before any
+  // downswitch. Playhead advance cancels it.
+  P._dashWaitingDrop = function () {
+    if (!P.dash || P.qualityPick != null || P._userPaused || !P._framedThisLoad()) return;
+    const dash = P.dash;
+    const gen = P._gen;
+    const t0 = els.video.currentTime || 0;
+    clearTimeout(P._dashWaitTimer);
+    P._dashWaitTimer = setTimeout(() => {
+      if (P.dash !== dash || gen !== P._gen || P._userPaused) return;
+      if ((els.video.currentTime || 0) > t0 + 0.25) return;
+      P._dashEarlyDrop(performance.now());
+    }, 3000);
   };
 
   // Auto mode (qualityPick == null) has no locked level for
@@ -2129,12 +2195,14 @@
   };
 
   // DASH starting rung: the race seed when measured (kbps, the
-  // unit dash.js initialBitrate wants), else the long-standing
-  // 1000 kbps start.
+  // unit dash.js initialBitrate wants), else 1000 kbps. Capped
+  // at 1000 (LivXow initial 1 Mbps) and the attach starts low
+  // (400) so ABR climbs from a rung the link can sustain instead
+  // of opening on a segment cycle slower than realtime.
   P._dashInitialVideoKbps = function () {
     const seed = P._raceAbrEstimate();
     if (!seed) return 1000;
-    return Math.max(200, Math.min(20000, Math.round(seed / 1000)));
+    return Math.max(200, Math.min(1000, Math.round(seed / 1000)));
   };
 
   P._attachHls = async function (url, gen) {
@@ -2298,6 +2366,9 @@
         return;
       }
     }
+    // Cap state is per-load: a previous stream's stall drop
+    // (2500 -> 1500 -> 800 -> 400) must not pin this one.
+    P._resetDashCap();
     const player = dashjs.MediaPlayer().create();
     P.dash = player;
     if (clearkeys) {
@@ -2308,14 +2379,14 @@
     }
     // Buffer/ABR tuning (BUFFERING-DIAGNOSIS.md §2). updateSettings MUST
     // run before initialize — every name below was verified against the
-    // vendored dash.js 5.x bundle. Balanced liveDelay 16 s is the
-    // Sportzfy-class low-teens offset; live catch-up is OFF (1x lock): the
+    // vendored dash.js 5.x bundle. Balanced liveDelay 30 s is the
+    // LivXow/ExoPlayer-class offset; live catch-up is OFF (1x lock): the
     // player never speeds up to chase the edge. There is NO
     // `stableBufferTime` in dash.js 5.x — do not add it, it is a dead
     // setting here.
     if (typeof player.updateSettings === 'function') {
       // Buffer keys from the Settings preset; balanced is the
-      // Sportzfy class (liveDelay 16, top buffer 50). liveCatchup
+      // Exo class (liveDelay 30, default buffer 60, top 90). liveCatchup
       // stays OFF always (1x lock) so playback never speeds up.
       const preset = BUFFER_PRESETS[P._bufferPref()].dash;
       P._liveDelayS = preset.liveDelay;
@@ -2333,7 +2404,7 @@
             },
             liveCatchup: { enabled: false }, // 1x lock: no catch-up speed-up
             abr: {
-              initialBitrate: { video: P._isMobile() ? Math.min(P._dashInitialVideoKbps(), 400) : P._dashInitialVideoKbps(), audio: 128 },
+              initialBitrate: { video: Math.min(P._dashInitialVideoKbps(), 400), audio: 128 },
               // Auto cap 2500 kbps + safety factors (2026-12-27 live
               // test, PlayZ cricket): these DASH ladders top out at
               // 8.2 Mbps for 720p; segment TTFB from Sylhet is
@@ -2342,7 +2413,17 @@
               // HLS, lower rung + conservative ABR, played fine).
               // Manual quality pick / non-Auto pref lifts the cap.
               maxBitrate: { video: (P.qualityPref === 'auto' && P.qualityPick == null) ? 2500 : -1, audio: -1 },
-              throughput: { bandwidthSafetyFactor: 0.6 },
+              throughput: {
+                // 0.7 = LivXow bandwidthFraction. Dead-time latency
+                // OFF: dash.js defaults it on, which excludes the
+                // 1-2 s segment TTFB from throughput, so a 2.1 Mbps
+                // rung whose 2 s segment cycle takes >2 s still
+                // looked sustainable and the cushion drained to a
+                // stall. Counting TTFB makes ABR pick a rung whose
+                // full cycle fits inside the segment duration.
+                bandwidthSafetyFactor: 0.7,
+                useDeadTimeLatency: false,
+              },
               rules: { insufficientBufferRule: { active: true, parameters: { throughputSafetyFactor: 0.5 } } },
               autoSwitchBitrate: { video: true, audio: true },
             },
@@ -2613,6 +2694,7 @@
   // dash.js bitrate-info lists are both indexed the same way.
   P._setQualityAuto = function () {
     if (P.dash) {
+      P._resetDashCap();
       P._dashSetAuto(true);
       try { P.dash.updateSettings({ streaming: { abr: { maxBitrate: { video: 2500 } } } }); } catch (_) {}
     }
@@ -3179,7 +3261,7 @@
       try { P.hls.autoLevelCapping = (stall >= 0 && stall < cap) ? stall : cap; } catch (_) { /* best-effort */ }
     } else if (P.dash && typeof P.dash.updateSettings === 'function') {
       try {
-        P.dash.updateSettings({ streaming: { abr: { maxBitrate: { video: 2500 } } } });
+        P.dash.updateSettings({ streaming: { abr: { maxBitrate: { video: Math.min(2500, P._dashCapKbps || 2500) } } } });
       } catch (_) { /* best-effort */ }
     }
   };
@@ -3190,7 +3272,7 @@
       try { P.hls.autoLevelCapping = stall >= 0 ? stall : -1; } catch (_) { /* best-effort */ }
     } else if (P.dash && typeof P.dash.updateSettings === 'function') {
       try {
-        P.dash.updateSettings({ streaming: { abr: { maxBitrate: { video: (P.qualityPref === 'auto' && P.qualityPick == null) ? 2500 : -1 } } } });
+        P.dash.updateSettings({ streaming: { abr: { maxBitrate: { video: (P.qualityPref === 'auto' && P.qualityPick == null) ? (P._dashCapKbps || 2500) : -1 } } } });
       } catch (_) { /* best-effort */ }
     }
   };
@@ -4855,6 +4937,7 @@
       // progress (playing/canplay/timeupdate via _noteProgress)
       // cancels the pending paint.
       P._cleanSince = 0; // a stall breaks clean-playback continuity
+      P._dashWaitingDrop();
       if (P._waitingPaintTimer) return;
       P._waitingPaintTimer = setTimeout(() => {
         P._waitingPaintTimer = null;

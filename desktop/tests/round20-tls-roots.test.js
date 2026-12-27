@@ -1,6 +1,6 @@
 // Round 20 (2026-12-23 PC): api.sofascore.com UnknownIssuer —
 // Windows lazy root store + native roots alone. Bundled webpki
-// roots union with native; error detail deduped. v2.0.8.
+// roots union with native; error detail deduped. v2.0.9.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

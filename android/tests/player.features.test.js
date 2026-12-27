@@ -209,36 +209,36 @@ test('HLS buffer presets: balanced is the Sportzfy v32 class mapping', async () 
   assert.equal(P._bufferPref(), 'balanced', 'unknown pref falls back to balanced');
 });
 
-test('DASH buffer presets: balanced liveDelay 16, top buffer 50', async () => {
+test('DASH buffer presets: Exo delay 30, default buffer 60, top 90 (v2.0.9)', async () => {
   const { P, sandbox, store } = loadPlayer();
   const dash = fakeDash(sandbox);
   liveCtx(P);
   await P._attachDash('u1', 1, null);
   eq(dash.settings[0], {
     streaming: {
-      delay: { liveDelay: 16 },
-      buffer: { bufferTimeAtTopQuality: 50, bufferTimeDefault: 30, fastSwitchEnabled: true },
+      delay: { liveDelay: 30 },
+      buffer: { bufferTimeAtTopQuality: 90, bufferTimeDefault: 60, fastSwitchEnabled: true },
       liveCatchup: { enabled: false },
       abr: {
-        initialBitrate: { video: 1000, audio: 128 },
+        initialBitrate: { video: 400, audio: 128 },
         maxBitrate: { video: 2500, audio: -1 },
-        throughput: { bandwidthSafetyFactor: 0.6 },
+        throughput: { bandwidthSafetyFactor: 0.7, useDeadTimeLatency: false },
         rules: { insufficientBufferRule: { active: true, parameters: { throughputSafetyFactor: 0.5 } } },
         autoSwitchBitrate: { video: true, audio: true },
       },
     },
   });
-  assert.equal(P._liveDelayS, 16, 'live-position maths follows the attached delay');
+  assert.equal(P._liveDelayS, 30, 'live-position maths follows the attached delay');
   store.set('vertex.bufferPref', 'high');
   await P._attachDash('u2', 1, null);
-  assert.equal(dash.settings[1].streaming.delay.liveDelay, 20);
+  assert.equal(dash.settings[1].streaming.delay.liveDelay, 45);
   eq(dash.settings[1].streaming.buffer,
-    { bufferTimeAtTopQuality: 60, bufferTimeDefault: 40, fastSwitchEnabled: true });
+    { bufferTimeAtTopQuality: 120, bufferTimeDefault: 90, fastSwitchEnabled: true });
   store.set('vertex.bufferPref', 'low');
   await P._attachDash('u3', 1, null);
-  assert.equal(dash.settings[2].streaming.delay.liveDelay, 8);
+  assert.equal(dash.settings[2].streaming.delay.liveDelay, 15);
   eq(dash.settings[2].streaming.buffer,
-    { bufferTimeAtTopQuality: 15, bufferTimeDefault: 10, fastSwitchEnabled: true });
+    { bufferTimeAtTopQuality: 45, bufferTimeDefault: 30, fastSwitchEnabled: true });
 });
 
 test('mpegts buffer presets: balanced passes no config, low/high resize the stash', async () => {
@@ -264,7 +264,7 @@ test('setBufferPref persists, normalises, and nudges a running DASH/HLS buffer',
   assert.equal(P.setBufferPref('high'), 'high');
   assert.equal(store.get('vertex.bufferPref'), 'high');
   eq(dashSettings[0].streaming.buffer,
-    { bufferTimeAtTopQuality: 60, bufferTimeDefault: 40 });
+    { bufferTimeAtTopQuality: 120, bufferTimeDefault: 90 });
   assert.equal(P.hls.config.maxBufferLength, 90);
   assert.equal(P.hls.config.maxMaxBufferLength, 180);
   assert.equal(P.hls.config.backBufferLength, 300);

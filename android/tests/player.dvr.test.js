@@ -410,7 +410,7 @@ test('ABR seed: only a measured race throughput seeds the estimate', () => {
   // Measured throughput on the winning server seeds both engines.
   P.ctx.streams[0].throughputBps = 8500000;
   assert.equal(P._raceAbrEstimate(), 8500000);
-  assert.equal(P._dashInitialVideoKbps(), 8500);
+  assert.equal(P._dashInitialVideoKbps(), 1000, 'initial capped at 1 Mbps (LivXow)');
   // Clamped to sane bounds; garbage ignored.
   P.ctx.streams[0].throughputBps = 900000000;
   assert.equal(P._raceAbrEstimate(), 50000000);
