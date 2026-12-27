@@ -52,14 +52,14 @@ test('round10: previous content kept, skeleton first load only', () => {
   assert.match(app, /source: state\.source, sections: sourceHasSections\(\)/);
 });
 
-test('round10: exe/installer icon explicit, version 2.0.17', () => {
+test('round10: exe/installer icon explicit, version 2.0.18', () => {
   const cfg = JSON.parse(read('src-tauri/tauri.conf.json'));
-  assert.equal(cfg.version, '2.0.17');
+  assert.equal(cfg.version, '2.0.18');
   assert.ok(cfg.bundle.icon.includes('icons/icon.ico'));
   assert.equal(cfg.bundle.windows.nsis.installerIcon, 'icons/icon.ico');
   assert.equal(cfg.bundle.windows.nsis.uninstallerIcon, 'icons/icon.ico');
   for (const f of ['src/app.js', 'src/index.html', 'src-tauri/Cargo.toml']) {
-    assert.match(read(f), /2.0.17/, f);
+    assert.match(read(f), /2.0.18/, f);
     assert.doesNotMatch(read(f), /0\.4\.30/, f);
   }
   const ico = fs.readFileSync(path.join(__dirname, '..', 'src-tauri/icons/icon.ico'));

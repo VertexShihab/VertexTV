@@ -1288,7 +1288,7 @@ const state = {
   scoresCap: 60,
   heroScores: {}, // sport -> ESPN score list, feeding the row scores
   rowScoreIndex: {}, // sport -> Map("normA|normB" -> score record), for row scores
-  version: '2.0.17',
+  version: '2.0.18',
   expandedGroups: new Set(), // league names expanded past the 5-row cap
   loaded: { home: false, channels: false, highlights: false, scores: false, iptv: false },
   // Bumped on every successful feed load / favourite toggle; the
@@ -9736,7 +9736,23 @@ function scoreLineupsHtml(lineups, it, events) {
   }
   return html + '</div></section>';
 }
+// Detail header truth (2026-12-28): header status/score from
+// the fresh detail event, never the stale list row (Not
+// Started over goals). Only paints when this match is open.
+function applyDetailHeader(it, detail) {
+  const ev = detail && detail.event;
+  if (!ev || !scoreMatchOpen) return;
+  if (scoreDetailKey(scoreMatchOpen.it) !== scoreDetailKey(it)) return;
+  const f = scoreFields(ev);
+  f.t1 = typeof f.t1 === 'string' ? f.t1.trim() : '';
+  f.t2 = typeof f.t2 === 'string' ? f.t2.trim() : '';
+  if (!f.t1 || !f.t2) return;
+  scoreMatchOpen.it = { sport: scoreMatchOpen.it.sport, m: ev, f,
+    cls: scoreClassify(ev), league: scoreLeague(ev) };
+  paintScoreMatchHead(scoreMatchOpen.it);
+}
 function paintScoreDetail(panel, it, detail) {
+  applyDetailHeader(it, detail);
   const events = asArray(detail && detail.events);
   const stats = asArray(detail && detail.stats);
   const lineups = detail && detail.lineups;
@@ -10002,14 +10018,21 @@ function refreshScoreMatch() {
     const f = scoreFields(entry.m);
     f.t1 = typeof f.t1 === 'string' ? f.t1.trim() : '';
     f.t2 = typeof f.t2 === 'string' ? f.t2.trim() : '';
-    if (f.t1 && f.t2) {
+    const entryCls = scoreClassify(entry.m);
+    // Never downgrade a detail-proven header to a stale list
+    // row (FT/live -> Not Started flicker, 2026-12-28).
+    const downgrade = entryCls.kind === 'ns'
+      && ['live', 'ht', 'ft'].includes(scoreMatchOpen.it.cls.kind);
+    if (f.t1 && f.t2 && !downgrade) {
       scoreMatchOpen.it = { sport: entry.sport, m: entry.m, f,
-        cls: scoreClassify(entry.m), league: scoreLeague(entry.m) };
+        cls: entryCls, league: scoreLeague(entry.m) };
       paintScoreMatchHead(scoreMatchOpen.it);
     }
   }
   const it = scoreMatchOpen.it;
-  if (it.cls.kind === 'live' || it.cls.kind === 'ht') {
+  const koPast = it.m.kickoff && Date.parse(it.m.kickoff) < Date.now();
+  if (it.cls.kind === 'live' || it.cls.kind === 'ht'
+      || (it.cls.kind === 'ns' && koPast)) {
     loadScoreDetail(els.scoreMatchBody, it, true);
   }
 }

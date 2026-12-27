@@ -188,6 +188,24 @@ fn iso_from_unix(ts: i64) -> String {
     )
 }
 
+/// ISO 8601 UTC (`2026-12-28T01:00:00Z`, iso_from_unix output)
+/// back to unix seconds; None on anything else.
+fn iso_to_unix(s: &str) -> Option<i64> {
+    let b = s.as_bytes();
+    if b.len() != 20 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T'
+        || b[13] != b':' || b[16] != b':' || b[19] != b'Z' {
+        return None;
+    }
+    let num = |a: usize, z: usize| s[a..z].parse::<i64>().ok();
+    let (y, mo, d) = (num(0, 4)?, num(5, 7)?, num(8, 10)?);
+    let (h, mi, sec) = (num(11, 13)?, num(14, 16)?, num(17, 19)?);
+    if !(1..=12).contains(&mo) || !(1..=31).contains(&d)
+        || h > 23 || mi > 59 || sec > 60 {
+        return None;
+    }
+    Some(days_from_civil(y, mo, d) * 86400 + h * 3600 + mi * 60 + sec)
+}
+
 fn now_unix() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -852,10 +870,18 @@ pub fn normalize_detail(
     lineups: &Value,
     event: &Value,
 ) -> Value {
+    // Header truth (2026-12-28): the match page header came from
+    // the list row, whose scheduled cache can be hours stale
+    // (Not Started over a finished match, goals below). The
+    // event payload is already fetched here; carry its fresh
+    // status/score so the header paints from detail, not cache.
+    let ev = event.get("event").unwrap_or(event);
     json!({
         "events": normalize_incidents(incidents),
         "stats": normalize_stats(statistics),
         "lineups": normalize_lineups(lineups, event),
+        "event": normalize_event(ev, "", 0, now_unix())
+            .unwrap_or(Value::Null),
         "h2h": Value::Null,
     })
 }
@@ -1044,7 +1070,15 @@ async fn pace_lane(priority: bool) {
     }
 }
 fn url_ttl(url: &str) -> Duration {
-    if url.contains("/events/live") {
+    if url.contains("/incidents") || url.contains("/statistics")
+        || url.contains("/lineups")
+        || (url.contains("/api/v1/event/") && !url.contains("/h2h")) {
+        // Match detail (2026-12-28): event/incidents/stats/lineups
+        // were on the 5-minute default, so a finished match kept
+        // painting Not Started with goals below. Detail is live
+        // data: 30 s, same as the live set.
+        Duration::from_secs(30)
+    } else if url.contains("/events/live") {
         Duration::from_secs(30)
     } else if url.contains("scheduled-events")
         || url.contains("/categories")
@@ -1466,7 +1500,9 @@ fn finish_scores(
         // Ended fix (2026-12-28): scheduled rows are cached up to
         // 6 h, so a match that was live when they were fetched
         // resurfaced as live after FT once it left the live set.
-        // A scheduled row still marked in-play but absent from
+        // A scheduled row still marked in-play (or Not Started
+        // long past kickoff: cached pre-kickoff, finished since,
+        // Crystal Palace-Arsenal 2026-12-28) but absent from
         // the fresh live set has finished: mark FT (score kept).
         let live_ids: std::collections::HashSet<i64> = rows.iter()
             .filter_map(|r| r.get("sofascoreId").and_then(|x| x.as_i64()))
@@ -1475,8 +1511,12 @@ fn finish_scores(
             let id = row.get("sofascoreId").and_then(|x| x.as_i64()).unwrap_or(0);
             let short = row.get("status").and_then(|st| st.get("short"))
                 .and_then(|x| x.as_str()).unwrap_or("");
+            let kickoff_past = row.get("kickoff").and_then(|x| x.as_str())
+                .and_then(iso_to_unix)
+                .map(|ko| now - ko > 100 * 60).unwrap_or(false);
             if id > 0 && !live_ids.contains(&id)
-                && matches!(short, "1H" | "2H" | "HT" | "ET" | "P") {
+                && (matches!(short, "1H" | "2H" | "HT" | "ET" | "P")
+                    || (short == "NS" && kickoff_past)) {
                 row["status"] = json!({"short": "FT", "long": "Match Finished", "elapsed": null});
             }
         }
