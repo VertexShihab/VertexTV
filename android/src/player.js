@@ -2275,7 +2275,7 @@
         if (P._diag && !P._diag.tManifest) P._diag.tManifest = performance.now();
         P.levels = hls.levels;
         P._applyQualityPref();
-        if (P.mini || P._pipMode) P._applyMiniQualityCap();
+        if (P.mini || P._pipMode) P._applyMiniQualityCap(); else P._applyMobileQualityCap();
         P._renderMenu();
         // Spinner stays with the stage text until the first frame
         // actually plays (Shihab 2026-12-26) — a parsed manifest
@@ -3118,6 +3118,7 @@
       P._nativeFs = true;
       P._fsOn = !P._fsOn;
       els.root.classList.toggle('m-native-fs', P._fsOn);
+      if (P._applyMobileQualityCap) P._applyMobileQualityCap();
       try { window.VertexNative.setPlayerFullscreen(P._fsOn); } catch (_) {}
       // Mobile (Shihab 2026-12-23): entering fullscreen SHOWS the
       // chrome — seekbar/settings/lock/back all visible at once,
@@ -3257,12 +3258,13 @@
   // that size) and full Auto returns on expand; a manual
   // quality pick is the user's and stays untouched. DASH caps
   // by bitrate (dash.js abr.maxBitrate, -1 = unlimited).
-  P._miniCapLevel = function () {
+  P._miniCapLevel = function (maxH) {
+    maxH = maxH || 720;
     if (!P.levels || !P.levels.length) return -1;
     let best = -1;
     P.levels.forEach((l, i) => {
       const h = l.height || 0;
-      if (h && h <= 720 && (best < 0 || h > (P.levels[best].height || 0))) best = i;
+      if (h && h <= maxH && (best < 0 || h > (P.levels[best].height || 0))) best = i;
     });
     if (best >= 0) return best;
     // Every rendition is above 720p (or heights unknown):
@@ -3272,6 +3274,18 @@
       if ((l.height || 0) && (l.height || 0) < (P.levels[lowest].height || 0)) lowest = i;
     });
     return lowest;
+  };
+  // Mobile Auto decode cap (lag fix 2026-12-27): HLS Auto was
+  // uncapped on mobile, so ABR climbed to 1080p/4K in the small
+  // portrait slot and the phone decoded+downscaled every frame.
+  // Portrait <=720p, fullscreen <=1080p; manual pick lifts it.
+  P._applyMobileQualityCap = function () {
+    if (!P._isMobile() || P.qualityPick != null || P.qualityPref !== 'auto' || !P.hls) return;
+    if (P.mini || P._pipMode) { P._applyMiniQualityCap(); return; }
+    const cap = P._miniCapLevel(P._fsOn ? 1080 : 720);
+    if (cap < 0) return;
+    const stall = (typeof P._autoCapLevel === 'number') ? P._autoCapLevel : -1;
+    try { P.hls.autoLevelCapping = (stall >= 0 && stall < cap) ? stall : cap; } catch (_) {}
   };
   P._applyMiniQualityCap = function () {
     if (!P._isMobile() || P.qualityPick != null || P.qualityPref !== 'auto') return;
@@ -3292,6 +3306,7 @@
       // Restore the stall cap if one is still earned, else Auto.
       const stall = (typeof P._autoCapLevel === 'number') ? P._autoCapLevel : -1;
       try { P.hls.autoLevelCapping = stall >= 0 ? stall : -1; } catch (_) { /* best-effort */ }
+      P._applyMobileQualityCap(); // back to portrait/fullscreen cap, not uncapped
     } else if (P.dash && typeof P.dash.updateSettings === 'function') {
       try {
         P.dash.updateSettings({ streaming: { abr: { maxBitrate: { video: (P.qualityPref === 'auto' && P.qualityPick == null) ? (P._dashCapKbps || 2500) : -1 } } } });
@@ -5030,7 +5045,7 @@
       // Mini hides seekbar/badge/behind-live: painting them 4x/s
       // under the box only costs frames (Shihab 2026-12-25 lag).
       // Progress/recovery bookkeeping below still runs.
-      if (!P.mini && !P._pipMode) {
+      if (!P.mini && !P._pipMode && !(P._isMobile() && !P._fsOn)) {
         P._schedulePaintTime(); // rAF-coalesced (see _schedulePaintTime)
         if (P._behindLive) P._paintBehindLive();
         P._paintQualityBadge(); // no-op unless the rendered size changed
@@ -5049,7 +5064,7 @@
         P._lastProgressTime = t; // seek / timeline jump: re-baseline, not progress
       }
     });
-    v.addEventListener('progress', () => { if (!P.mini && !P._pipMode) P._paintBuffer(); });
+    v.addEventListener('progress', () => { if (!P.mini && !P._pipMode && !(P._isMobile() && !P._fsOn)) P._paintBuffer(); });
     v.addEventListener('error', () => {
       if (P._stopping || _pHidden() || !P.ctx) return;
       if (!els.error.classList.contains('hidden')) return; // overlay already up

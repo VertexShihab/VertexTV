@@ -165,12 +165,12 @@ test('Favourites: stored keys preserved, backup carries all four', () => {
   assert.doesNotMatch(merge, /\.delete\(|removeItem/);
 });
 
-test('version 2.0.14 in every stamp', () => {
+test('version 2.0.15 in every stamp', () => {
   const conf = JSON.parse(read('src-tauri/tauri.conf.json'));
-  assert.equal(conf.version, '2.0.14');
-  assert.match(read('src-tauri/Cargo.toml'), /^version = "2.0.14"$/m);
-  assert.match(html, /id="sideVersion">2.0.14</);
-  assert.match(html, /id="aboutVersion">2.0.14</);
+  assert.equal(conf.version, '2.0.15');
+  assert.match(read('src-tauri/Cargo.toml'), /^version = "2.0.15"$/m);
+  assert.match(html, /id="sideVersion">2.0.15</);
+  assert.match(html, /id="aboutVersion">2.0.15</);
   assert.doesNotMatch(app, /0\.4\.32/);
   assert.doesNotMatch(read('src/anifam-final.js'), /0\.4\.32/);
 });

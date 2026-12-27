@@ -1288,7 +1288,7 @@ const state = {
   scoresCap: 60,
   heroScores: {}, // sport -> ESPN score list, feeding the row scores
   rowScoreIndex: {}, // sport -> Map("normA|normB" -> score record), for row scores
-  version: '2.0.14',
+  version: '2.0.15',
   expandedGroups: new Set(), // league names expanded past the 5-row cap
   loaded: { home: false, channels: false, highlights: false, scores: false, iptv: false },
   // Bumped on every successful feed load / favourite toggle; the
@@ -2473,15 +2473,16 @@ checkReminders();
 setInterval(() => {
   const P = playerApi();
   if (document.hidden || document.fullscreenElement || (P && P._fsOn)) return;
-  if (state.loaded.home) loadEvents(true, true);
+  const playing = !!(watchSession.play && (watchSession.mounted || isMiniOpen()));
+  if (state.loaded.home && !playing) loadEvents(true, true);
   if (watchSession.play && (watchSession.mounted || isMiniOpen())) {
     // Captured source may differ from the browsing source: its
     // schedule refreshes watch-locally, home state untouched.
     if (watchSource() !== state.source) ensureWatchScheduleEvents(true);
     refreshWatchScores();
   }
-  if (state.loaded.channels) loadChannels(true, true);
-  if (state.loaded.highlights) loadHighlights(true, true);
+  if (state.loaded.channels && !playing) loadChannels(true, true);
+  if (state.loaded.highlights && !playing) loadHighlights(true, true);
   if (state.tab === 'scores'
       && Date.now() - state.scoresLoadedAt >= 180000) loadScores(true);
   if (state.loaded.iptv && state.tab === 'iptv'

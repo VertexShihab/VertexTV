@@ -49,9 +49,9 @@ test('race: in-flight probes abort when a winner is picked', () => {
   assert.match(app, /if \(winnerSettled\) return null; \/\/ no media probe beside playback/);
 });
 
-test('version 2.0.14 stamps', () => {
-  assert.match(read('src-tauri/tauri.conf.json'), /"version": "2\.0\.14"/);
-  assert.match(read('src-tauri/Cargo.toml'), /^version = "2\.0\.14"$/m);
-  assert.match(read('src-tauri/Cargo.lock'), /name = "vertextv"\nversion = "2\.0\.14"/);
-  assert.match(read('src/index.html'), /id="sideVersion">2\.0\.14</);
+test('version 2.0.15 stamps', () => {
+  assert.match(read('src-tauri/tauri.conf.json'), /"version": "2\.0\.15"/);
+  assert.match(read('src-tauri/Cargo.toml'), /^version = "2\.0\.15"$/m);
+  assert.match(read('src-tauri/Cargo.lock'), /name = "vertextv"\nversion = "2\.0\.15"/);
+  assert.match(read('src/index.html'), /id="sideVersion">2\.0\.15</);
 });

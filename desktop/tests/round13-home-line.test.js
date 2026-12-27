@@ -23,11 +23,11 @@ test('round13: homeStatus is loading/error only, hidden on success', () => {
   assert.match(app, /els\.homeStatus\.classList\.remove\('hidden'\);\n    els\.homeStatus\.textContent = `Could not load/);
 });
 
-test('round13: version 2.0.14 in every stamp', () => {
-  assert.match(read('src-tauri/tauri.conf.json'), /"version": "2.0.14"/);
-  assert.match(read('src-tauri/Cargo.toml'), /^version = "2.0.14"$/m);
-  assert.match(read('src-tauri/Cargo.lock'), /name = "vertextv"\nversion = "2.0.14"/);
-  assert.match(read('src/index.html'), /id="sideVersion">2.0.14</);
-  assert.match(read('src/index.html'), /id="aboutVersion">2.0.14</);
+test('round13: version 2.0.15 in every stamp', () => {
+  assert.match(read('src-tauri/tauri.conf.json'), /"version": "2.0.15"/);
+  assert.match(read('src-tauri/Cargo.toml'), /^version = "2.0.15"$/m);
+  assert.match(read('src-tauri/Cargo.lock'), /name = "vertextv"\nversion = "2.0.15"/);
+  assert.match(read('src/index.html'), /id="sideVersion">2.0.15</);
+  assert.match(read('src/index.html'), /id="aboutVersion">2.0.15</);
   assert.doesNotMatch(app, /0\.4\.31/);
 });

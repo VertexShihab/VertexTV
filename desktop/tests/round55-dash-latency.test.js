@@ -9,7 +9,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8').replace(/\r\n/g, '\n');
-test('proxy has no speculative segment prefetch (v2.0.14)', () => {
+test('proxy has no speculative segment prefetch (v2.0.15)', () => {
   const rs = read('src-tauri/src/hls.rs');
   assert.doesNotMatch(rs, /spawn_prefetch|wait_prefetched|next_segment_url|PrefetchEntry/);
   assert.match(rs, /proxy_fetches_segments_sequentially_no_prefetch/);
@@ -24,6 +24,6 @@ test('dash Exo settings: delay 30, buffer 60/90, safety 0.7, dead-time off', () 
   assert.match(js, /throughputSafetyFactor: 0\.5/);
   assert.match(js, /P\._resetDashCap\(\);\s*\n\s*const player = dashjs\.MediaPlayer/);
 });
-test('version 2.0.14', () => {
-  assert.match(read('src-tauri/tauri.conf.json'), /"version": "2\.0\.14"/);
+test('version 2.0.15', () => {
+  assert.match(read('src-tauri/tauri.conf.json'), /"version": "2\.0\.15"/);
 });

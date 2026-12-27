@@ -1577,8 +1577,8 @@ html.mobile[data-theme] .player-spinner {
   bottom: auto;
   margin: 0;
   transform: translate(-50%, -50%);
-  animation: pm-spin 800ms linear infinite;
 }
+html.mobile[data-theme] .player-spinner.on { animation: pm-spin 800ms linear infinite; }
 @keyframes pm-spin {
   from { transform: translate(-50%, -50%) rotate(0deg); }
   to { transform: translate(-50%, -50%) rotate(360deg); }
