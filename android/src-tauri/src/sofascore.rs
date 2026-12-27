@@ -1513,7 +1513,7 @@ fn finish_scores(
                 .and_then(|x| x.as_str()).unwrap_or("");
             let kickoff_past = row.get("kickoff").and_then(|x| x.as_str())
                 .and_then(iso_to_unix)
-                .map(|ko| now - ko > 100 * 60).unwrap_or(false);
+                .map(|ko| now_unix() - ko > 100 * 60).unwrap_or(false);
             if id > 0 && !live_ids.contains(&id)
                 && (matches!(short, "1H" | "2H" | "HT" | "ET" | "P")
                     || (short == "NS" && kickoff_past)) {
