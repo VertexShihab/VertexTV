@@ -34,6 +34,40 @@ body.watch-mode #main { max-width: none; margin: 0; padding: 0; }
 }
 .wp-side::-webkit-scrollbar { display: none; }
 
+/* Cinema mode (AniFam theatre port, T / Cinema button): player
+   spans the full page width (16/9, capped by viewport height),
+   title/meta/actions/servers in the left column below, Schedule
+   in the right column below. display:contents lets the slot
+   break out of .wp-main without re-parenting the player root or
+   the <video> — stream state stays exactly as it was. */
+@media (min-width: 1241px) {
+  body.cinema .wp { display: grid; grid-template-columns: minmax(0,1fr) 392px; column-gap: 28px; align-items: start; }
+  body.cinema .wp-main { display: contents; }
+  body.cinema .wp-slot { grid-column: 1 / -1; grid-row: 1; width: min(100%, calc((100vh - var(--topbar-h) - 40px) * 16 / 9)); margin: 0 auto; }
+  body.cinema .wp-title { grid-column: 1; grid-row: 2; }
+  body.cinema .wp-meta { grid-column: 1; grid-row: 3; }
+  body.cinema .wp-actions { grid-column: 1; grid-row: 4; }
+  body.cinema .wp-episodes-host { grid-column: 1; grid-row: 5; }
+  body.cinema .wp-side { grid-column: 2; grid-row: 2 / span 4; width: auto; }
+}
+
+/* Bottom bar order (AniFam order adapted — no prev/next/download
+   here): play, -10s, +10s, volume on the left, then aspect,
+   cinema, mini, fullscreen on the right. Explicit order so the
+   bar never rearranges, fullscreen included. */
+#player-root .controls #p-play { order: 1; }
+#player-root .controls #p-back10 { order: 2; }
+#player-root .controls #p-fwd10 { order: 3; }
+#player-root .controls .vol-wrap { order: 4; }
+#player-root .controls .grow { order: 5; }
+#player-root .controls #p-aspect { order: 6; }
+#player-root .controls #p-cinema { order: 7; }
+#player-root .controls #p-mini { order: 8; }
+#player-root .controls #p-full { order: 9; }
+/* Cinema on: green glyph (AniFam shipped .on accent; VertexTV's
+   accent is red, so cinema pins the green token instead). */
+#player-root .controls #p-cinema.on { color: var(--green); }
+
 @media (max-width: 1240px) {
   .wp { flex-direction: column; }
   .wp-main, .wp-side { width: 100%; }

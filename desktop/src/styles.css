@@ -1134,7 +1134,7 @@ body.sidebar-collapsed .side-match .nav-ico { width: 22px; }
   --ov-1: rgba(255, 255, 255, 0.08); --ov-2: rgba(255, 255, 255, 0.14);
   --ov-3: rgba(255, 255, 255, 0.2); --ov-4: rgba(255, 255, 255, 0.24);
   --ov-5: rgba(255, 255, 255, 0.55); --ov-6: rgba(255, 255, 255, 0.92);
-  --live: #ff3048;
+  --live: #ff3048; --green: #22c55e; /* cinema-on glyph, bright over video in both themes */
   position: fixed; left: 0; right: 0; bottom: 0; top: 54px; z-index: 40; background: #000;
 }
 body.player-mode #topbar { flex: 0 0 40px; height: 40px; min-height: 40px; max-height: 40px; }

@@ -878,7 +878,7 @@ async function mockInvoke(cmd, args) {
       window.__sofaRetryDone = true;
       return Promise.resolve(true);
     case 'app_version':
-      return Promise.resolve('2.0.13');
+      return Promise.resolve('2.0.14');
     case 'resolve_stream':
     case 'resolve_channel': {
       // Fixture: c1's SD server is the known-dead one (403), so
@@ -1117,7 +1117,7 @@ async function mockInvoke(cmd, args) {
       return Promise.reject(new Error('mock: no ?mockStream= given'));
     }
     case 'check_update':
-      return Promise.resolve({ current: '2.0.13', latest: null, available: false, url: null, asset: null, os: 'windows' });
+      return Promise.resolve({ current: '2.0.14', latest: null, available: false, url: null, asset: null, os: 'windows' });
     case 'download_update':
       return Promise.resolve({ version: (args && args.version) || '', name: (args && args.asset && args.asset.name) || '', size: (args && args.asset && args.asset.size) || 0 });
     case 'cancel_update_download':
@@ -1434,7 +1434,7 @@ const state = {
   scoresCap: 60,
   heroScores: {}, // sport -> ESPN score list, feeding the row scores
   rowScoreIndex: {}, // sport -> Map("normA|normB" -> score record), for row scores
-  version: '2.0.13',
+  version: '2.0.14',
   expandedGroups: new Set(), // league names expanded past the 5-row cap
   loaded: { home: false, channels: false, highlights: false, scores: false, iptv: false },
   // Bumped on every successful feed load / favourite toggle; the
@@ -7867,7 +7867,11 @@ async function loadEvents(force, quiet) {
     els.homeLoading.classList.add('hidden');
     if (cached) {
       // Keep the cached list; a failed background refresh is a
-      // toast, not an error page replacing good content.
+      // toast, not an error page replacing good content. Hide the
+      // loading status too — it starts visible in index.html, so
+      // returning here left "Loading live events…" stuck forever
+      // above the cached list (bug hunt 2026-12-27).
+      els.homeStatus.classList.add('hidden');
       if (!quiet) toast(`Could not refresh ${sourceName(src)} matches — showing the last loaded list.`);
       return;
     }

@@ -208,7 +208,7 @@ window.__loadVendor = (function () {
         <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.7a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5a7 7 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2l.4 2.7h4l.4-2.7a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.06-.4.1-.8.1-1.2Z"/></svg></span>
         <span class="nav-lbl">Settings</span>
       </button>
-      <span class="side-ver">VertexTV v<span id="sideVersion">2.0.13</span></span>
+      <span class="side-ver">VertexTV v<span id="sideVersion">2.0.14</span></span>
     </div>
   </aside>
   <div class="app-main">
@@ -925,7 +925,7 @@ window.__loadVendor = (function () {
                 <div class="stg-card">
                   <div class="stg-row stg-about-brand" data-search="about vertextv version">
                     <img class="stg-about-mark brand-logo-light" src="assets/logo-tile-light.svg?v=vp2" alt="" draggable="false"><img class="stg-about-mark brand-logo-dark" src="assets/logo-tile-dark.svg?v=vp2" alt="" draggable="false">
-                    <span class="pf-sw-text"><b>VertexTV</b><em>Version <span id="aboutVersion">2.0.13</span> — live events, channels, highlights and scores, plus your own IPTV playlists, with HLS playback.</em></span>
+                    <span class="pf-sw-text"><b>VertexTV</b><em>Version <span id="aboutVersion">2.0.14</span> — live events, channels, highlights and scores, plus your own IPTV playlists, with HLS playback.</em></span>
                   </div>
                   <div class="stg-divider" aria-hidden="true"></div>
                   <div class="stg-row" data-search="updates check version upgrade">
@@ -1030,8 +1030,9 @@ window.__loadVendor = (function () {
 
     <!-- AniFam .player-bottom: seek row (current label, track,
          duration/DVR-span label) then controls: play, -10s, +10s,
-         volume (hover-expanding), grow, mini, aspect, fullscreen.
-         No centre play button, no prev/next/download/subtitles. -->
+         volume (hover-expanding), grow, aspect, cinema, mini,
+         fullscreen. No centre play button, no prev/next/download/
+         subtitles (AniFam cinema adapted: cinema before mini). -->
     <div class="p-chrome player-bottom p-bottom">
       <div class="seek-row p-seek-row" id="seekRow">
         <span class="ptime p-time" id="p-time"></span>
@@ -1047,8 +1048,9 @@ window.__loadVendor = (function () {
           <input id="p-vol" class="vol p-vol" type="range" min="0" max="100" value="100" aria-label="Volume">
         </div>
         <span class="grow spacer"></span>
-        <button id="p-mini" class="pbtn p-btn" type="button" aria-label="Mini player" title="Mini player"></button>
         <button id="p-aspect" class="pbtn p-btn" type="button" aria-label="Aspect ratio" title="Aspect ratio (A)"></button>
+        <button id="p-cinema" class="pbtn p-btn" type="button" aria-label="Cinema mode" aria-pressed="false" title="Cinema mode (T)"></button>
+        <button id="p-mini" class="pbtn p-btn" type="button" aria-label="Mini player" title="Mini player"></button>
         <button id="p-full" class="pbtn p-btn" type="button" aria-label="Fullscreen" title="Fullscreen (F)"></button>
       </div>
     </div>

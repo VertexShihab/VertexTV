@@ -66,3 +66,7 @@ test('mouse Follow click does not leave Space armed; FASTEST explained', () => {
   assert.match(appJs, /if \(e\.detail === 0\) \{\n        const again = els\.watchActions/);
   assert.match(appJs, /title="Fastest playable-proven server">FASTEST/);
 });
+
+test('cached home refresh failure hides loading status (no stuck line)', () => {
+  assert.match(appJs, /els\.homeStatus\.classList\.add\('hidden'\);\n      if \(!quiet\) toast\(`Could not refresh/);
+});

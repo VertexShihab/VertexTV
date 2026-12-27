@@ -226,11 +226,11 @@ test('multi-view top / mini bottom: positions, PiP top-right option B, windowed 
   const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'index.html'), 'utf8').replace(/\r\n/g, '\n');
   const top = html.slice(html.indexOf('player-sub'), html.indexOf('player-bottom'));
   const bottom = html.slice(html.indexOf('player-bottom'), html.indexOf('p-mini-bar'));
-  // Round2 item6 order: play, -10, +10, volume | grow | mini,
-  // aspect, fullscreen (mini in the right cluster).
-  const order = ['id="p-play"','id="p-back10"','id="p-fwd10"','id="p-mute"','id="p-mini"','id="p-aspect"','id="p-full"'];
-  assert.ok(bottom.indexOf('class="grow spacer"') < bottom.indexOf('id="p-mini"'),
-    'mini sits right of the grow spacer, beside aspect + fullscreen');
+  // Cinema round order (AniFam adapted): play, -10, +10, volume |
+  // grow | aspect, cinema, mini, fullscreen.
+  const order = ['id="p-play"','id="p-back10"','id="p-fwd10"','id="p-mute"','id="p-aspect"','id="p-cinema"','id="p-mini"','id="p-full"'];
+  assert.ok(bottom.indexOf('class="grow spacer"') < bottom.indexOf('id="p-aspect"'),
+    'aspect/cinema/mini/fullscreen sit right of the grow spacer');
   for (let i = 1; i < order.length; i++) assert.ok(bottom.indexOf(order[i-1]) < bottom.indexOf(order[i]), order[i] + ' after ' + order[i-1]);
   assert.match(top, /id="p-multiview"[^>]*aria-label="Multi-view"[^>]*title="Multi-view"/);
   assert.doesNotMatch(top, /id="p-mini"/);

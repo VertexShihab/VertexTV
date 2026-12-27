@@ -91,8 +91,8 @@ test('crest initials fallback: img transparent until loaded, never empty', () =>
   assert.match(css, /\.player-photo img\.loaded\{opacity:1\}/);
 });
 
-test('version 2.0.13 stamps', () => {
+test('version 2.0.14 stamps', () => {
   const conf = JSON.parse(fs.readFileSync(
     path.join(root, 'src-tauri/tauri.conf.json'), 'utf8').replace(/\r\n/g, '\n'));
-  assert.equal(conf.version, '2.0.13');
+  assert.equal(conf.version, '2.0.14');
 });

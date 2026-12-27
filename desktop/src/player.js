@@ -21,7 +21,8 @@
 //     #pSheetPop submenu boxes (Quality / Server / Aspect / Speed),
 //     collapsible keyboard shortcuts, diagnostics footer
 //   - VLC speed keys (+ / - 0.25x, [ / ] 0.1x, 0.25–4x, one shared
-//     toast), T time overlay, S stop (back to the list), wheel volume
+//     toast), T cinema / default view (AniFam theatre port; the old
+//     T time overlay is gone), S stop (back to the list), wheel volume
 //     over the video (gated to discrete notches — touchpads ignored),
 //     double-click left/right third seeks ±10 s on VOD (highlights)
 //     only, centre double-click = fullscreen
@@ -71,6 +72,9 @@
     '<svg viewBox="0 0 24 24" width="' + size + '" height="' + size + '" fill="none" stroke="currentColor" '
     + 'stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
     + '<rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="12" width="8" height="5" rx="1" fill="currentColor" stroke="none"/></svg>';
+  // AniFam CINEMA_SVG (player.js), verbatim: the wide theatre rect.
+  const CINEMA_SVG = (size) =>
+    '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/></svg>';
   const SVG = {
     play: _icon(_solid('M7 4.6v14.8L19.5 12z'), 17),
     pause: _icon(_solid('M8 5h2.8v14H8zM13.2 5H16v14h-2.8z'), 17),
@@ -91,6 +95,7 @@
     close: _icon('<path d="m6 6 12 12M18 6 6 18" />', 16),
     check: _icon('<path d="m5 12.5 4.6 4.6L19 6.5" />', 14),
     mini: MINI_SVG(18),
+    cinema: CINEMA_SVG(18),
     aspect: ASPECT_SVG(18),
     // Multi-view grid — VertexTV's own glyph (AniFam has no
     // equivalent), same 24px grid / 1.75 stroke.
@@ -301,7 +306,7 @@
     muteBtn: $('p-mute'), vol: $('p-vol'),
     settingsBtn: $('p-settings-top'), fullBtn: $('p-full'),
     aspectBtn: $('p-aspect'),
-    miniBtn: $('p-mini'), mvBtn: $('p-multiview'), pipBtn: $('p-pip'),
+    miniBtn: $('p-mini'), cinemaBtn: $('p-cinema'), mvBtn: $('p-multiview'), pipBtn: $('p-pip'),
     seekRow: $('seekRow'), track: $('p-track'), fill: $('p-fill'), buffer: $('p-buffer'),
     thumb: $('p-thumb'), tip: $('p-tip'), tipTime: $('p-tip-time'),
     time: $('p-time'), dur: $('p-dur'),
@@ -339,6 +344,7 @@
     _wheelAcc: 0, // accumulated wheel delta for the volume gate (§5)
     _downAt: 0, // pointerdown time on the video (hold guard for clicks)
     mini: false,          // mini player: floating corner box over the list
+    cinema: prefs().cinema === true, // AniFam theatre layout, persisted
     _pipActive: false,    // real PiP window owns playback; main suspended
     _pipSuppress: false,  // ignore pip:closed we caused by superseding it
     _mvAdopted: false,    // #video currently lives in a multi-view tile
@@ -2654,6 +2660,28 @@
     els.fullBtn.innerHTML = P._fsOn ? SVG.exitFullscreen : SVG.fullscreen;
   };
 
+  // Cinema mode (AniFam theatre port): a body class only — the
+  // watch-page grid in watch.css widens the slot and drops title /
+  // servers / schedule below it via display:contents, so the
+  // <video> is never re-parented and the stream state (engine,
+  // buffer, position) is untouched by the toggle.
+  P._paintCinema = function () {
+    document.body.classList.toggle('cinema', !!P.cinema);
+    if (els.cinemaBtn) {
+      els.cinemaBtn.innerHTML = SVG.cinema;
+      els.cinemaBtn.title = P.cinema ? 'Default view (T)' : 'Cinema mode (T)';
+      els.cinemaBtn.setAttribute('aria-label', P.cinema ? 'Default view' : 'Cinema mode');
+      els.cinemaBtn.setAttribute('aria-pressed', String(!!P.cinema));
+      els.cinemaBtn.classList.toggle('on', !!P.cinema);
+    }
+  };
+  P._toggleCinema = function () {
+    P.cinema = !P.cinema;
+    savePrefs({ cinema: P.cinema });
+    P._paintCinema();
+    P._toast(P.cinema ? 'Cinema mode' : 'Default view', 1200);
+  };
+
   // DVR seekbar state on the existing track: enabled (class dvr)
   // only when the current server's window supports seeking; a
   // live server without one is honestly disabled (class no-dvr,
@@ -2861,15 +2889,6 @@
   };
 
   P._changeSpeed = function (d) { P._setSpeed(P.speed + d); };
-
-  // T (VLC time, AniStation): position / duration · speed, as a toast.
-  // Live has no duration — it shows LIVE instead of a meaningless
-  // live-edge number.
-  P._showTimeOverlay = function () {
-    const v = els.video;
-    const live = !isFinite(v.duration);
-    P._toast(live ? 'LIVE · ' + P.speed + '×' : fmt(v.currentTime) + ' / ' + fmt(v.duration) + ' · ' + P.speed + '×');
-  };
 
   // Fullscreen toggle (AniStation v0.5.2, player.js:784-827). Branches
   // on our own fsOn flag, NEVER on document.fullscreenElement — the
@@ -3522,8 +3541,8 @@
     ['−', 'Slower, 0.25x steps (min 0.25x)'],
     ['[ / ]', 'Fine speed, 0.1x steps'],
     ['S', 'Stop playback'],
-    ['T', 'Show time / speed'],
-    ['Esc', 'Close settings, restore mini, then player'],
+    ['T', 'Cinema / default view'],
+    ['Esc', 'Close settings, restore mini, exit cinema, then player'],
   ];
   const KEYS_HTML = KEYS_HELP.map(([k, a]) =>
     '<kbd>' + escHtml(k) + '</kbd><span>' + escHtml(a) + '</span>').join('');
@@ -4297,6 +4316,7 @@
     els.aspectBtn.innerHTML = SVG.aspect;
     els.sheetClose.innerHTML = SVG.close;
     els.miniBtn.innerHTML = SVG.mini;
+    P._paintCinema(); // persisted cinema applies before first open
     if (els.mvBtn) els.mvBtn.innerHTML = SVG.multiview;
     if (els.miniPlay) els.miniPlay.innerHTML = SVG.pause;
     els.miniRestore.innerHTML = SVG.fullscreen;
@@ -4321,6 +4341,7 @@
     els.fullBtn.onclick = () => P._toggleFullscreen();
     els.aspectBtn.onclick = () => P._cycleAspect();
     els.miniBtn.onclick = () => (P.mini ? P._exitMini() : P._enterMini());
+    if (els.cinemaBtn) els.cinemaBtn.onclick = () => { if (!P.mini) P._toggleCinema(); };
     if (els.pipBtn) els.pipBtn.onclick = () => { P.enterPip(); };
     P._wirePipEvents();
     // Multi-view (top cluster, Sportzfy-style user order
@@ -4838,6 +4859,10 @@
         // Mini is an intermediate state: first Escape restores the
         // full player, the next one closes it (AniFam cascade).
         else if (P.mini) P._exitMini();
+        // Cinema is an intermediate state too (AniFam cascade):
+        // Esc returns to the default view, it does not close the
+        // player on the same press.
+        else if (P.cinema) P._toggleCinema();
         // F11 window fullscreen over the player: Esc restores the
         // window + app chrome first, player stays open.
         else if (P._winFs && !P._fsOn) P._exitWindowFullscreen();
@@ -4932,7 +4957,7 @@
         case 'KeyS':
           P.close(); break; // VLC stop: ends playback, back to the list
         case 'KeyT':
-          P._showTimeOverlay(); break; // VLC time: position / duration · speed
+          if (!P.mini) P._toggleCinema(); break; // AniFam theatre toggle
         case 'BrowserBack':
           e.preventDefault(); P.close(); break;
       }
@@ -4997,6 +5022,7 @@
   // Public API (AniStation parity for the ported bits).
   P.cycleAspect = P._cycleAspect;
   P.toggleFullscreen = P._toggleFullscreen;
+  P.toggleCinema = P._toggleCinema;
   P.isFullscreen = function () { return P._fsOn; };
   window.VertexPlayer = P;
 })();
