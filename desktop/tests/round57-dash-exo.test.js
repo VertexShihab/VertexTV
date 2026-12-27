@@ -1,4 +1,4 @@
-// VertexTV v2.0.9 — Exo/LivXow-class DASH behaviour tests.
+// VertexTV v2.0.10 — Exo/LivXow-class DASH behaviour tests.
 'use strict';
 
 const { test } = require('node:test');
@@ -162,7 +162,7 @@ function liveCtx(P, extra) {
 }
 
 
-/* v2.0.9 Exo/LivXow-class DASH: cap reset per load, drop ladder,
+/* v2.0.10 Exo/LivXow-class DASH: cap reset per load, drop ladder,
    early downswitch, initial bitrate clamp, low-cushion guard. */
 
 test('dash cap resets per load and on manual Auto', async () => {

@@ -89,7 +89,7 @@
       } else {
         await window.__loadVendor('hls'); if (myGen !== gen) return;
         if (window.Hls && Hls.isSupported()) {
-          hls = new Hls({ enableWorker: true, lowLatencyMode: false, startFragPrefetch: true,
+          hls = new Hls({ enableWorker: true, lowLatencyMode: false, startFragPrefetch: false,
             maxBufferLength: 60, maxMaxBufferLength: 120, backBufferLength: 300,
             liveSyncDuration: 16, liveMaxLatencyDuration: Infinity, maxLiveSyncPlaybackRate: 1,
             fragLoadingTimeOut: 8000, manifestLoadingTimeOut: 6000, levelLoadingTimeOut: 6000 });

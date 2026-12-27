@@ -177,7 +177,7 @@ test('HLS buffer presets: smooth cushion first frame (round29)', async () => {
   const common = {
     backBufferLength: 300, startLevel: 0, capLevelToPlayerSize: true,
     abrBandWidthFactor: 0.8, abrBandWidthUpFactor: 0.6,
-    enableWorker: true, startFragPrefetch: true, testBandwidth: true,
+    enableWorker: true, startFragPrefetch: false, testBandwidth: true,
     manifestLoadingMaxRetry: 2, levelLoadingMaxRetry: 3,
     fragLoadingMaxRetry: 4, lowLatencyMode: false, maxLiveSyncPlaybackRate: 1,
     liveMaxLatencyDuration: Infinity, // no live-sync seek after a stall
@@ -209,7 +209,7 @@ test('HLS buffer presets: smooth cushion first frame (round29)', async () => {
   assert.equal(P._bufferPref(), 'balanced', 'unknown pref falls back to balanced');
 });
 
-test('DASH buffer presets: Exo delay 30, default buffer 60, top 90 (v2.0.9)', async () => {
+test('DASH buffer presets: Exo delay 30, default buffer 60, top 90 (v2.0.10)', async () => {
   const { P, sandbox, store } = loadPlayer();
   const dash = fakeDash(sandbox);
   liveCtx(P);

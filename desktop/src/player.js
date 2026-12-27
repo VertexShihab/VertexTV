@@ -203,7 +203,12 @@
     abrBandWidthFactor: 0.8,
     abrBandWidthUpFactor: 0.6,
     enableWorker: true,
-    startFragPrefetch: true,
+    // No start-fragment prefetch (v2.0.10): hls.js would fetch
+    // the first fragment before the level is even chosen, in
+    // parallel with the manifest/level loads — speculative
+    // bandwidth theft like the removed proxy N+1 prefetch.
+    // Sequential, like ExoPlayer.
+    startFragPrefetch: false,
     testBandwidth: true,
     manifestLoadingMaxRetry: 2,
     levelLoadingMaxRetry: 3,

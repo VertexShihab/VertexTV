@@ -279,9 +279,9 @@ test('diagnostics: caps 120/40/24/600, sanitised allowlist, counts row, no secre
   const id = v.startPlaybackAttempt({ kind: 'match', title: 'A vs B', url: 'https://x.test/a?sig=1' });
   v.notePlayback(id, 'open', {});
   v.markPlaybackPlaying(id);
-  const report = v.buildLogReport({ appVersion: '2.0.9', settings: { theme: 'dark' } });
+  const report = v.buildLogReport({ appVersion: '2.0.10', settings: { theme: 'dark' } });
   assert.match(report, /VertexTV diagnostics log/);
-  assert.match(report, /App version: 2.0.9/);
+  assert.match(report, /App version: 2.0.10/);
   assert.doesNotMatch(report, /sig=1/);
   assert.match(v.logFileName(new Date(2026, 11, 22, 23, 5, 9)), /^vertextv-log-20261222-230509\.log$/);
 });
@@ -292,8 +292,8 @@ test('scrollbar conflict NOT flipped: VertexTV scrollbars stay hidden, no AniFam
   assert.doesNotMatch(css, /scrollbar-width: thin|::-webkit-scrollbar \{ width: 11px/);
 });
 
-test('version stays 2.0.9, five sources only, no Durbar/Vertex source revived', () => {
-  assert.match(read('src-tauri/tauri.conf.json'), /"version": "2.0.9"/);
+test('version stays 2.0.10, five sources only, no Durbar/Vertex source revived', () => {
+  assert.match(read('src-tauri/tauri.conf.json'), /"version": "2.0.10"/);
   const sources = [...html.matchAll(/data-source="([a-z]+)"/g)].map((m) => m[1]);
   assert.deepEqual(sources, ['crexify', 'maxliv', 'playz', 'meda', 'livxow']);
 });

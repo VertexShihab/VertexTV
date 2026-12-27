@@ -17,12 +17,17 @@ test('rust check is redirect-first, API only enrichment/fallback', () => {
   assert.match(rs, /size: 0,\s+sha256: None/);
   assert.match(rs, /content_length\(\)/);
 });
-test('frontend auto-check caches 6h with failure backoff, manual fresh', () => {
+test('frontend startup check fresh on open, cache only fallback (round 58)', () => {
   const js = read('src/updater.js');
   assert.match(js, /vertextv\.updateCheck\.v1/);
-  assert.match(js, /CACHE_TTL_MS = 6 \* 60 \* 60 \* 1000/);
-  assert.match(js, /nextAutoAt/);
-  assert.match(js, /freshCachedResult/);
+  assert.ok(!js.includes('CACHE_TTL'), 'no cache TTL gating the startup check');
+  assert.ok(!js.includes('FAIL_BACKOFF'), 'no failure backoff gating the startup check');
+  assert.match(js, /rateLimitedUntil/);
+  assert.match(js, /cachedResult\(\)/);
+  assert.match(js, /pendingDialog/);
+  assert.match(js, /dismissedThisSession/);
+  assert.ok(!js.includes("localStorage.setItem('vertextv.updateSnoozedVersion'"),
+    'dismiss is never persisted across launches');
   // Unknown-size asset still downloadable in-app.
   assert.match(js, /info\.asset\.size >= 0/);
 });

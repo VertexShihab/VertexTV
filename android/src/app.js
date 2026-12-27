@@ -1288,7 +1288,7 @@ const state = {
   scoresCap: 60,
   heroScores: {}, // sport -> ESPN score list, feeding the row scores
   rowScoreIndex: {}, // sport -> Map("normA|normB" -> score record), for row scores
-  version: '2.0.9',
+  version: '2.0.10',
   expandedGroups: new Set(), // league names expanded past the 5-row cap
   loaded: { home: false, channels: false, highlights: false, scores: false, iptv: false },
   // Bumped on every successful feed load / favourite toggle; the
@@ -7578,10 +7578,10 @@ async function raceStreams(options, onProbe) {
   // for each row, and failover needs a proven next server. Probes
   // run through a small concurrency queue (mobile 3 / desktop 6)
   // so the whole list is tested without a connection burst
-  // stealing playback bandwidth; the winner is still picked from
-  // the first playable success + grace, and the remaining probes
-  // keep running in the background to fill the panel (they are
-  // manifest + one Range-capped media chunk each). Known-offline /
+  // stealing playback bandwidth; the winner is picked from the
+  // first playable success + grace, and at that moment every
+  // probe still in flight is aborted (v2.0.10) — nothing
+  // downloads beside the playing stream. Known-offline /
   // dead-host servers queue last but are still tested — a stale
   // verdict must not leave a row unmeasured forever.
   const pool = options.filter((o) => o.available !== false);
@@ -7600,6 +7600,13 @@ async function raceStreams(options, onProbe) {
     if (winnerSettled) return;
     winnerSettled = true;
     if (graceTimer) clearTimeout(graceTimer);
+    // Winner picked: abort every probe still in flight, not just
+    // the queued ones. Up to RACE_SERVERS manifest/media probes
+    // otherwise kept downloading beside the player's first
+    // segments — the native apps give the one playing stream the
+    // whole pipe. Aborted attempts are not failures: their catch
+    // below returns without touching health/ping.
+    for (const ctrl of raceCtrls) { try { ctrl.abort(); } catch (_) {} }
     // Playable-proven beats manifest-only at any latency; within a
     // class the quality-adjusted score decides. Null when every
     // racer failed (honest degrade: caller falls back to least-bad).
@@ -7632,6 +7639,7 @@ async function raceStreams(options, onProbe) {
     try {
       if (!opt._resolveP) opt._resolveP = opt.resolve(); // player reuses same resolve, no duplicate chain
       const resolved = await opt._resolveP;
+      if (winnerSettled) return null; // playback owns the pipe now
       if (performance.now() > deadline) throw new Error('timed out');
       const url = resolved && (resolved.proxy_url || resolved.url);
       if (!url) throw new Error('no stream URL');
@@ -7663,6 +7671,7 @@ async function raceStreams(options, onProbe) {
         clearTimeout(timer);
         raceCtrls.delete(ctrl);
       }
+      if (winnerSettled) return null; // no media probe beside playback
       const kind = String((resolved && resolved.kind) || '').toLowerCase();
       opt.playable = await probePlayable(url, kind, bodyText, deadline, raceCtrls);
       opt._resolved = resolved;
@@ -7688,6 +7697,13 @@ async function raceStreams(options, onProbe) {
       }
       return opt;
     } catch (e) {
+      // Aborted because a winner was picked: not a verdict on
+      // this server. Leave health/ping/failReason exactly as
+      // they were and keep the cached resolve for failover.
+      if (winnerSettled && ((e && e.name === 'AbortError')
+        || /abort/i.test(String((e && e.message) || '')))) {
+        return null;
+      }
       opt.playable = false;
       opt.failReason = shortFailReason(e);
       // A hard block (403/404, or 451 upstream-unavailable) on the
@@ -7754,8 +7770,8 @@ async function raceStreams(options, onProbe) {
   });
   const won = await Promise.race([
     winnerP,
-    // Winner wait is bounded even though background probes run on:
-    // at the cap, crown the best success so far (playable first).
+    // Winner wait is bounded: at the cap, crown the best success
+    // so far (playable first) and abort the rest.
     new Promise((r) => setTimeout(() => { pickWinner(); r(winnerP); }, RACE_CAP_MS)),
   ]);
   return { winner: won, done };
@@ -14961,10 +14977,12 @@ if (els.updateCheckBtn) {
     if (els.updateStatus) els.updateStatus.textContent = 'Checking for updates…';
     try {
       // Lazy script (startup speed): load before checking.
+      // init() wires the button for later clicks, but this click
+      // must still run its check now - returning here swallowed
+      // the first tap and no popup ever opened for it.
       if (!window.Updater && window.__loadScriptOnce) {
         await window.__loadScriptOnce('updater.js').catch(() => {});
         try { if (window.Updater) window.Updater.init(); } catch { /* stub */ }
-        if (els.updateCheckBtn.dataset.updaterWired) return;
       }
       const info = window.Updater && typeof window.Updater.check === 'function'
         ? await window.Updater.check(true) : null;

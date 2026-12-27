@@ -28,15 +28,24 @@
  *       manual=true when the user pressed #updateCheckBtn: the
  *       outcome is always reported in #updateStatus, and an
  *       available update opens the dialog even if that version
- *       was snoozed. manual=false/omitted is the quiet startup
- *       check: offline / up-to-date shows nothing, an available
- *       update opens the dialog unless that exact version was
- *       snoozed. UpdateInfo is the Rust shape, camelCase:
+ *       was dismissed this session. manual=false/omitted is the
+ *       quiet startup check: fresh on every launch (AniFam
+ *       round 58 - the old 6 h cache + 1-12 h failure backoff
+ *       hid a release published after the last check on every
+ *       reopen, and a persisted snooze hid it forever; only the
+ *       manual check ever surfaced it). The redirect check is
+ *       rate-limit-free, so no cache/backoff gates it: the cache
+ *       only backs the rate-limit wait and a failed-check
+ *       fallback popup, and Later dismisses for the session
+ *       only. Offline / up-to-date shows nothing; an available
+ *       update opens the dialog, queued behind any modal that
+ *       is already open instead of dropped for the launch.
+ *       UpdateInfo is the Rust shape, camelCase:
  *       { current, latest, available, url, asset, os } where
  *       asset is { name, size, downloadUrl, sha256 } or null.
  *       Resolves null when the check could not run.
  *   window.Updater.init()         wire #updateCheckBtn (once) and
- *                                 run the quiet check ~4s after boot.
+ *                                 run the quiet check ~2.5s after boot.
  *   window.Updater.showDialog(info)  open the dialog for an
  *                                 available update (tests/tools).
  *
@@ -48,21 +57,22 @@
 (function () {
   'use strict';
 
-  var SNOOZE_KEY = 'vertextv.updateSnoozedVersion';
-  // AniFam round 50 cache: auto-check at most every 6 hours,
-  // failures back off (1 h doubling to 12 h). Manual checks
-  // always run fresh. Restarting no longer fires a GitHub
-  // request every launch.
+  var DISMISS_KEY = 'vertextv.updateDismissed';
+  // AniFam round 58: no cache TTL and no failure backoff gate
+  // the startup check - it is fresh on every launch so a newer
+  // release pops up on open. The cache only remembers the last
+  // success (failed-check fallback popup) and a rate-limit
+  // reset time (wait instead of hammering). Manual checks are
+  // always fresh too.
   var CACHE_KEY = 'vertextv.updateCheck.v1';
-  var CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-  var FAIL_BACKOFF_MS = 60 * 60 * 1000;
-  var FAIL_BACKOFF_MAX_MS = 12 * 60 * 60 * 1000;
-  var AUTO_DELAY_MS = 4000;
+  var AUTO_DELAY_MS = 2500;
   var PROGRESS_EVENT = 'update:progress';
 
   var inFlight = null;   // Promise<UpdateInfo|null> while a check runs
   var autoScheduled = false;
   var dialogOpen = false;
+  var pendingDialog = null;  // update queued behind an open modal
+  var pendingObserver = null;
   // Version whose installer is downloaded + verified in Rust this
   // session, so reopening the dialog returns to the ready state
   // instead of downloading again.
@@ -85,12 +95,18 @@
     if (n) n.textContent = text;
   }
 
-  function snoozedVersion() {
-    try { return localStorage.getItem(SNOOZE_KEY) || ''; } catch (e) { return ''; }
+  // Later dismisses for this session only (AniFam round 58):
+  // the next launch prompts again, so an update is never
+  // snoozed away forever by one tap. The old persisted snooze
+  // key is cleared so it cannot keep hiding the popup.
+  function dismissedThisSession(version) {
+    try { return sessionStorage.getItem(DISMISS_KEY) === (version || ''); }
+    catch (e) { return false; }
   }
 
-  function snooze(version) {
-    try { localStorage.setItem(SNOOZE_KEY, version || ''); } catch (e) { /* ignore */ }
+  function dismissForSession(version) {
+    try { sessionStorage.setItem(DISMISS_KEY, version || ''); } catch (e) { /* ignore */ }
+    try { localStorage.removeItem('vertextv.updateSnoozedVersion'); } catch (e) { /* ignore */ }
   }
 
   function readCache() {
@@ -109,23 +125,39 @@
   }
 
   function recordSuccess(info) {
-    writeCache({ at: Date.now(), failCount: 0, nextAutoAt: 0, result: info });
+    writeCache({ at: Date.now(), rateLimitedUntil: 0, failCount: 0, nextAutoAt: 0, result: info });
   }
 
-  function recordFailure() {
-    var prev = readCache() || {};
-    var failCount = (prev.failCount || 0) + 1;
-    var backoff = Math.min(FAIL_BACKOFF_MS * Math.pow(2, failCount - 1), FAIL_BACKOFF_MAX_MS);
-    writeCache({ failCount: failCount, nextAutoAt: Date.now() + backoff });
+  // Failures never back the startup check off (round 58); only
+  // a rate-limit reset is remembered, parsed from the Rust
+  // message ("try again in about N minutes"), so checks wait
+  // instead of hammering a limited network.
+  function recordFailure(err) {
+    var msg = errText(err);
+    if (!/rate-limit/i.test(msg)) return;
+    var m = msg.match(/about (\d+) minute/);
+    var mins = m ? parseInt(m[1], 10) : 60;
+    writeCache({ rateLimitedUntil: Date.now() + mins * 60 * 1000 });
   }
 
-  // Fresh cached result for the auto-check, or null. Trusted
-  // only for the build it was checked from (sidebar version):
-  // after updating, an old "update available" must not reappear.
-  function freshCachedResult() {
+  function rateLimitedWaitMs() {
+    var cache = readCache();
+    if (cache && cache.rateLimitedUntil) {
+      var wait = cache.rateLimitedUntil - Date.now();
+      if (wait > 0) return wait;
+    }
+    return 0;
+  }
+
+  // Cached result for the failed-check fallback popup, or
+  // null. Trusted only for the build it was checked from
+  // (sidebar version): after updating, an old "update
+  // available" must not reappear. No TTL: it never answers a
+  // check by itself, it only surfaces when the fresh check
+  // could not run.
+  function cachedResult() {
     var cache = readCache();
     if (!cache || !cache.result) return null;
-    if (Date.now() - (cache.at || 0) >= CACHE_TTL_MS) return null;
     var el = document.getElementById('sideVersion');
     var current = el ? String(el.textContent || '').trim() : '';
     if (current && cache.result.current !== current) return null;
@@ -230,10 +262,10 @@
     }
 
     function dismiss() {
-      // Snooze this exact version: the quiet startup check will
-      // not nag about it again; a manual check still reports it,
-      // and a newer release still prompts.
-      snooze(info.latest);
+      // Dismiss this exact version for the session only: no
+      // re-nag this launch, a manual check still reports it,
+      // and the next launch prompts again.
+      dismissForSession(info.latest);
       close();
     }
 
@@ -254,7 +286,7 @@
     function openRelease() {
       if (!info.url) return;
       invoke('open_external', { url: info.url }).then(function () {
-        snooze(info.latest);
+        dismissForSession(info.latest);
         close();
       }).catch(function (err) {
         error.textContent = errText(err);
@@ -436,6 +468,47 @@
     }
   }
 
+  // Another modal (settings, picker, ...) currently up? The
+  // update dialog queues behind it instead of stacking on top
+  // or being dropped for the whole launch (AniFam round 58).
+  function blockingModalOpen() {
+    if (!document.querySelectorAll) return false;
+    var nodes = document.querySelectorAll('.modal-backdrop');
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      var cls = ' ' + String(n.className || '') + ' ';
+      if (cls.indexOf(' upd-backdrop ') !== -1) continue;
+      if (cls.indexOf(' hidden ') !== -1) continue;
+      if (n.hidden) continue;
+      if (n.style && n.style.display === 'none') continue;
+      return true;
+    }
+    return false;
+  }
+
+  function maybeShowDialog(info) {
+    if (!info || !info.available) return false;
+    if (dismissedThisSession(info.latest || '')) return false;
+    if (dialogOpen || blockingModalOpen()) {
+      pendingDialog = info;
+      if (!pendingObserver && typeof MutationObserver !== 'undefined' && document.body) {
+        pendingObserver = new MutationObserver(function () {
+          if (!pendingDialog || dialogOpen || blockingModalOpen()) return;
+          var queued = pendingDialog;
+          pendingDialog = null;
+          maybeShowDialog(queued);
+        });
+        pendingObserver.observe(document.body, {
+          childList: true, subtree: true, attributes: true,
+          attributeFilter: ['class', 'hidden', 'style'],
+        });
+      }
+      return true;
+    }
+    showDialog(info);
+    return true;
+  }
+
   function runCheck() {
     if (inFlight) return inFlight;
     inFlight = invoke('check_update').then(function (info) {
@@ -444,7 +517,7 @@
       return info || null;
     }, function (err) {
       inFlight = null;
-      recordFailure();
+      recordFailure(err);
       throw err;
     });
     return inFlight;
@@ -453,42 +526,50 @@
   function check(manual) {
     var btn = document.getElementById('updateCheckBtn');
     if (manual) {
-      setStatus('Checking for updates…');
+      setStatus('Checking for updates\u2026');
       if (btn) btn.disabled = true;
     }
-    if (!manual) {
-      var cached = freshCachedResult();
-      if (cached) {
-        if (cached.available && snoozedVersion() !== (cached.latest || '')) {
-          showDialog(cached);
-        }
-        return Promise.resolve(cached);
+    // Rate-limit wait: do not hammer a limited network. The
+    // startup check still surfaces a cached known update; a
+    // manual click is told when to retry. An in-flight check
+    // is shared instead of refused.
+    var waitMs = rateLimitedWaitMs();
+    if (waitMs > 0 && !inFlight) {
+      if (btn) btn.disabled = false;
+      if (manual) {
+        var mins = Math.max(1, Math.ceil(waitMs / 60000));
+        setStatus('GitHub is rate-limiting update checks \u2014 please try again in about ' +
+          mins + ' minute' + (mins === 1 ? '' : 's') + '.');
+      } else {
+        maybeShowDialog(cachedResult());
       }
-      var cache = readCache();
-      if (cache && cache.nextAutoAt && Date.now() < cache.nextAutoAt) {
-        return Promise.resolve(null); // failure backoff
-      }
+      return Promise.resolve(null);
     }
+    // Fresh on every launch / click: no cache TTL, no failure
+    // backoff (AniFam round 58). The cache only steps in when
+    // the fresh startup check fails.
     return runCheck().then(function (info) {
       if (btn) btn.disabled = false;
       if (!info) {
-        if (manual) setStatus('Could not check for updates — are you online?');
+        if (manual) setStatus('Could not check for updates \u2014 are you online?');
+        else maybeShowDialog(cachedResult());
         return null;
       }
       if (info.available) {
         if (manual) {
           setStatus('VertexTV ' + (info.latest || '') + ' is available.');
           showDialog(info);
-        } else if (snoozedVersion() !== (info.latest || '')) {
-          showDialog(info);
+        } else {
+          maybeShowDialog(info);
         }
       } else if (manual) {
-        setStatus("You're up to date — VertexTV " + (info.current || '') + '.');
+        setStatus("You're up to date \u2014 VertexTV " + (info.current || '') + '.');
       }
       return info;
     }).catch(function (err) {
       if (btn) btn.disabled = false;
       if (manual) setStatus(errText(err));
+      else maybeShowDialog(cachedResult());
       return null;
     });
   }

@@ -77,8 +77,12 @@ function makeEnv(handlers) {
   checkBtn.id = 'updateCheckBtn';
   const status = new El('p');
   status.id = 'updateStatus';
+  const sideVersion = new El('span');
+  sideVersion.id = 'sideVersion';
+  sideVersion.textContent = '0.4.5';
   byId.updateCheckBtn = checkBtn;
   byId.updateStatus = status;
+  byId.sideVersion = sideVersion;
   const docListeners = {};
   const document = {
     body,
@@ -86,6 +90,9 @@ function makeEnv(handlers) {
     activeElement: null,
     createElement: (tag) => new El(tag),
     getElementById: (id) => byId[id] || null,
+    querySelectorAll: (sel) => sel.includes('modal-backdrop')
+      ? body.findAll((e) => (' ' + e.className + ' ').includes(' modal-backdrop '))
+      : [],
     addEventListener: (type, fn) => { (docListeners[type] = docListeners[type] || []).push(fn); },
     removeEventListener: (type, fn) => {
       docListeners[type] = (docListeners[type] || []).filter((f) => f !== fn);
@@ -95,7 +102,20 @@ function makeEnv(handlers) {
   const localStorage = {
     getItem: (k) => (k in store ? store[k] : null),
     setItem: (k, v) => { store[k] = String(v); },
+    removeItem: (k) => { delete store[k]; },
   };
+  const sessionStore = {};
+  const sessionStorage = {
+    getItem: (k) => (k in sessionStore ? sessionStore[k] : null),
+    setItem: (k, v) => { sessionStore[k] = String(v); },
+    removeItem: (k) => { delete sessionStore[k]; },
+  };
+  const observers = [];
+  class MutationObserver {
+    constructor(fn) { this.fn = fn; observers.push(this); }
+    observe() {}
+    disconnect() {}
+  }
   const calls = [];
   let progressHandler = null;
   const window = {
@@ -120,7 +140,8 @@ function makeEnv(handlers) {
     },
   };
   const api = {
-    window, document, body, checkBtn, status, store, calls,
+    window, document, body, checkBtn, status, store, sessionStore, calls,
+    fireObservers: () => observers.forEach((o) => o.fn()),
     emitProgress: (payload) => { if (progressHandler) progressHandler({ payload }); },
     hasProgressListener: () => !!progressHandler,
     keydown: (key) => {
@@ -131,7 +152,8 @@ function makeEnv(handlers) {
     text: () => body.textContent,
   };
   const sandbox = {
-    window, document, localStorage, console, setTimeout, clearTimeout,
+    window, document, localStorage, sessionStorage, MutationObserver,
+    console, setTimeout, clearTimeout,
   };
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
@@ -287,7 +309,8 @@ test('non-Windows / no asset: View release only, no download', async () => {
   assert.equal(env.button('Download update'), undefined);
   assert.ok(env.button('View release'));
   env.button('Later').click();
-  assert.equal(env.store['vertextv.updateSnoozedVersion'], '0.5.0');
+  assert.equal(env.sessionStore['vertextv.updateDismissed'], '0.5.0', 'Later dismisses for the session');
+  assert.equal(env.store['vertextv.updateSnoozedVersion'], undefined, 'dismiss is never persisted');
 
   const env2 = makeEnv({ open_external: () => Promise.resolve(null) });
   env2.Updater.showDialog({ ...INFO, asset: null });
@@ -295,14 +318,16 @@ test('non-Windows / no asset: View release only, no download', async () => {
   assert.ok(env2.button('View release'));
 });
 
-test('snooze: quiet check suppressed, manual check still opens', async () => {
+test('session dismiss: quiet check suppressed, manual check still opens', async () => {
   const env = makeEnv({
     check_update: () => Promise.resolve(INFO),
     open_external: () => Promise.resolve(null),
   });
+  env.sessionStore['vertextv.updateDismissed'] = '0.5.0';
+  // A persisted snooze from an older build must not hide it.
   env.store['vertextv.updateSnoozedVersion'] = '0.5.0';
   await env.Updater.check(false);
-  assert.equal(env.buttons().length, 0, 'quiet check snoozed');
+  assert.equal(env.buttons().length, 0, 'quiet check dismissed this session');
   await env.Updater.check(true);
   assert.ok(env.button('Download update'), 'manual check opens despite snooze');
 });
@@ -321,6 +346,65 @@ test('ready state is restored when the dialog reopens in-session', async () => {
   env.Updater.showDialog(INFO);
   assert.match(env.text(), /Update ready/, 'no re-download needed');
   assert.ok(env.button('Install now'));
+});
+
+test('open popup: fresh check beats a fresh up-to-date cache', async () => {
+  const env = makeEnv({ check_update: () => Promise.resolve(INFO) });
+  env.store['vertextv.updateCheck.v1'] = JSON.stringify({
+    at: Date.now(), result: { ...INFO, latest: '0.4.5', available: false },
+  });
+  await env.Updater.check(false);
+  assert.ok(env.calls.some((c) => c.cmd === 'check_update'), 'startup check ran fresh');
+  assert.ok(env.button('Download update'), 'newer release pops up on open');
+});
+
+test('open popup: old failure backoff no longer gates the startup check', async () => {
+  const env = makeEnv({ check_update: () => Promise.resolve(INFO) });
+  env.store['vertextv.updateCheck.v1'] = JSON.stringify({
+    failCount: 3, nextAutoAt: Date.now() + 4 * 60 * 60 * 1000,
+  });
+  await env.Updater.check(false);
+  assert.ok(env.calls.some((c) => c.cmd === 'check_update'));
+  assert.ok(env.button('Download update'));
+});
+
+test('open popup: failed fresh check falls back to cached update, same build only', async () => {
+  const env = makeEnv({ check_update: () => Promise.reject('offline') });
+  env.store['vertextv.updateCheck.v1'] = JSON.stringify({ at: 1, result: INFO });
+  await env.Updater.check(false);
+  assert.ok(env.button('Download update'), 'cached update surfaces when fresh check fails');
+
+  const env2 = makeEnv({ check_update: () => Promise.reject('offline') });
+  env2.store['vertextv.updateCheck.v1'] = JSON.stringify({
+    at: 1, result: { ...INFO, current: '0.4.4' },
+  });
+  await env2.Updater.check(false);
+  assert.equal(env2.buttons().length, 0, 'cache from another build never reappears');
+});
+
+test('open popup: rate-limit wait shows cached update, manual told to retry', async () => {
+  const env = makeEnv({ check_update: () => Promise.resolve(INFO) });
+  env.store['vertextv.updateCheck.v1'] = JSON.stringify({
+    rateLimitedUntil: Date.now() + 30 * 60 * 1000, result: INFO,
+  });
+  await env.Updater.check(false);
+  assert.equal(env.calls.length, 0, 'no hammering while rate-limited');
+  assert.ok(env.button('Download update'), 'cached update still pops up');
+  env.button('Later').click();
+  await env.Updater.check(true);
+  assert.match(env.status.textContent, /rate-limiting.*about 30 minutes/);
+});
+
+test('open popup: queues behind an open modal instead of dropping', async () => {
+  const env = makeEnv({ check_update: () => Promise.resolve(INFO) });
+  const blocker = env.document.createElement('div');
+  blocker.className = 'modal-backdrop';
+  env.body.appendChild(blocker);
+  await env.Updater.check(false);
+  assert.equal(env.button('Download update'), undefined, 'not stacked over the modal');
+  blocker.remove();
+  env.fireObservers();
+  assert.ok(env.button('Download update'), 'popup appears once the modal closes');
 });
 
 test('pure helpers', () => {

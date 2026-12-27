@@ -86,7 +86,7 @@ pub struct Resource {
 /// the current client, and a stream already in flight keeps the
 /// clone it started with.
 pub struct ProxyState {
-    client: std::sync::RwLock<reqwest::Client>,
+    client: std::sync::RwLock<ProxyClients>,
     pub port: Mutex<Option<u16>>,
     pub sessions: Mutex<HashMap<String, Session>>,
     pub resources: Mutex<HashMap<String, Resource>>,
@@ -102,8 +102,6 @@ pub struct ProxyState {
     /// actively reloading (e.g. the variant playlist URL hls.js
     /// holds for the whole session).
     pub resource_order: Mutex<VecDeque<String>>,
-    /// Prefetched next segments by upstream URL (see spawn_prefetch).
-    pub prefetch: Mutex<HashMap<String, PrefetchEntry>>,
 }
 
 impl ProxyState {
@@ -127,23 +125,50 @@ impl ProxyState {
             files: Mutex::new(HashMap::new()),
             order: Mutex::new(VecDeque::new()),
             resource_order: Mutex::new(VecDeque::new()),
-            prefetch: Mutex::new(HashMap::new()),
         }
     }
 
-    /// The current upstream client (a clone; see the struct docs).
+    /// The current segment/manifest upstream client (a clone; see
+    /// the struct docs). Also used by the highlight/updater
+    /// downloads, which want the same stall behaviour.
     pub fn client(&self) -> reqwest::Client {
-        self.client.read().unwrap().clone()
+        self.client.read().unwrap().segment.clone()
     }
 
-    /// Swap in a rebuilt client (proxy settings changed). Streams
+    /// The upstream client for one proxy fetch: live MPEG-TS gets
+    /// the long read-idle client (its body is infinite), every
+    /// finite body (manifest, segment, key, MP4) gets the
+    /// Exo-class segment client.
+    pub fn client_for(&self, is_live_ts: bool) -> reqwest::Client {
+        let clients = self.client.read().unwrap();
+        if is_live_ts {
+            clients.live_ts.clone()
+        } else {
+            clients.segment.clone()
+        }
+    }
+
+    /// Swap in rebuilt clients (proxy settings changed). Streams
     /// already holding a clone finish on the old route.
-    pub fn swap_client(&self, client: reqwest::Client) {
+    pub fn swap_client(&self, client: ProxyClients) {
         *self.client.write().unwrap() = client;
     }
 }
 
-/// Build the loopback proxy's upstream client with the given proxy
+/// The proxy's two upstream clients. They differ only in
+/// read-idle timeout (reqwest sets that per client, not per
+/// request): `segment` is ExoPlayer-class (8 s, like
+/// DefaultHttpDataSource) for manifests/segments/keys/MP4, so a
+/// stalled segment fails fast and ABR/failover can react;
+/// `live_ts` keeps the long 20 s idle bound for the infinite
+/// live MPEG-TS body, which must never be cut for merely
+/// flowing slowly between bursts.
+pub struct ProxyClients {
+    segment: reqwest::Client,
+    live_ts: reqwest::Client,
+}
+
+/// Build the loopback proxy's upstream clients with the given proxy
 /// settings applied (`None` = no saved settings, system proxy
 /// honoured; see `net::apply_proxy_settings`). Split out of
 /// `ProxyState::new` so `set_proxy_settings` can build the
@@ -151,7 +176,7 @@ impl ProxyState {
 /// stream through the same client shape.
 pub(crate) fn build_proxy_client(
     settings: Option<&crate::net::StoredProxySettings>,
-) -> Result<reqwest::Client, String> {
+) -> Result<ProxyClients, String> {
     // Upstream hosts gate on the User-Agent (a bare reqwest UA gets
     // a 403 from several stream hosts); the proxy sends the same
     // browser UA as the feed/resolve client.
@@ -165,19 +190,25 @@ pub(crate) fn build_proxy_client(
     // Finite bodies keep per-request total timeouts —
     // `SEGMENT_TIMEOUT_SECS` / `MANIFEST_TIMEOUT_SECS` (see
     // `upstream_total_timeout`).
-    crate::net::apply_proxy_settings(
-        reqwest::Client::builder()
-            .connect_timeout(std::time::Duration::from_secs(CONNECT_TIMEOUT_SECS))
-            .read_timeout(std::time::Duration::from_secs(READ_IDLE_TIMEOUT_SECS))
-            .tcp_nodelay(true)
-            .pool_max_idle_per_host(8)
-            .pool_idle_timeout(std::time::Duration::from_secs(90))
-            .http2_adaptive_window(true)
-            .user_agent(crate::feeds::CHROME_UA),
-        settings,
-    )?
-    .build()
-    .map_err(|_| "could not build the HTTP client".to_string())
+    let build = |read_idle_secs: u64| {
+        crate::net::apply_proxy_settings(
+            reqwest::Client::builder()
+                .connect_timeout(std::time::Duration::from_secs(CONNECT_TIMEOUT_SECS))
+                .read_timeout(std::time::Duration::from_secs(read_idle_secs))
+                .tcp_nodelay(true)
+                .pool_max_idle_per_host(8)
+                .pool_idle_timeout(std::time::Duration::from_secs(90))
+                .http2_adaptive_window(true)
+                .user_agent(crate::feeds::CHROME_UA),
+            settings,
+        )?
+        .build()
+        .map_err(|_| "could not build the HTTP client".to_string())
+    };
+    Ok(ProxyClients {
+        segment: build(SEGMENT_READ_TIMEOUT_SECS)?,
+        live_ts: build(READ_IDLE_TIMEOUT_SECS)?,
+    })
 }
 
 /// Max playback sessions kept (oldest evicted with its resources).
@@ -711,233 +742,25 @@ pub fn inject_clearkey_protection(mpd: &str) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// Segment prefetch (2026-12-27 live test, PlayZ cricket Aus v NZ)
+// No speculative segment prefetch (v2.0.10)
 // ---------------------------------------------------------------------------
 //
-// The failing servers were all DASH (Willow/Fancode/TNT AQ, 2 s
-// segments, TTFB ~1-2 s from Sylhet); Tapmad HLS played fine.
-// dash.js/hls.js fetch segments one at a time per track, so every
-// segment request pays full TTFB and the buffer ahead never builds
-// past ~1 segment — any jitter is a stall, then the watchdog
-// changes server. Native players (LivXow/ExoPlayer) fetch
-// sequentially but with a 30 s live delay + deep buffer; the
-// proxy adds the missing piece: serving segment N spawns ONE
-// background fetch of N+1 (same template/filename number),
-// cached in memory, so N+1's TTFB is paid in parallel with N's
-// download instead of serially after it. N+1 only — deeper
-// prefetch steals bandwidth from the segment being played and
-// inflates dash.js's throughput estimate on cache hits. A
-// player request that arrives while its prefetch is in flight
-// coalesces onto that fetch (wait_prefetched) instead of
-// duplicating it upstream; a cache hit spawns the next one, so
-// the pipeline stays one segment ahead per track. (v2.0.5-v2.0.9
-// shipped this code unwired: spawn_prefetch had no caller and
-// the cache was always empty.)
-
-/// One prefetched segment: `None` bytes = fetch in flight.
-pub struct PrefetchEntry {
-    pub bytes: Option<Arc<Vec<u8>>>,
-    pub content_type: String,
-    pub at: std::time::Instant,
-}
-
-/// Prefetch cache byte cap (a few 2 MB top-rung segments + audio).
-const PREFETCH_MAX_BYTES: usize = 32 * 1024 * 1024;
-/// Prefetched segments are live-edge data; stale entries are useless.
-const PREFETCH_TTL_SECS: u64 = 60;
-/// How many segments ahead to fetch per served segment: N+1 only.
-const PREFETCH_AHEAD: u64 = 1;
-/// Max background prefetches in flight at once (video + audio
-/// track of one stream; extra tiles/tracks simply miss).
-const PREFETCH_MAX_INFLIGHT: usize = 2;
-
-/// Next segment URL by incrementing the last number in the filename
-/// (`cenc_video_6_0_15349.mp4` -> `..._15350.mp4`, `seg123.ts` ->
-/// `seg124.ts`). Query strings (tokens) are preserved untouched;
-/// only the path's final numeric group before the extension moves.
-/// Returns None when the filename has no number to increment
-/// (init segments, keys, playlists).
-pub fn next_segment_url(url: &str, ahead: u64) -> Option<String> {
-    let (path, query) = match url.split_once('?') {
-        Some((p, q)) => (p, Some(q)),
-        None => (url, None),
-    };
-    let slash = path.rfind('/')?;
-    let file = &path[slash + 1..];
-    let dot = file.rfind('.')?;
-    let stem = &file[..dot];
-    let ext = &file[dot..];
-    // Segment extensions only: manifests, keys and whole-file
-    // media (MP4 highlights) must never spawn a guessed sibling.
-    if !matches!(
-        ext.to_ascii_lowercase().as_str(),
-        ".mp4" | ".m4s" | ".ts" | ".aac" | ".mp3"
-    ) {
-        return None;
-    }
-    // Init segments carry a representation number, not a segment
-    // number (init_4.mp4 -> init_5.mp4 is another rung, not next).
-    if stem.to_ascii_lowercase().contains("init") {
-        return None;
-    }
-    let digits_start = stem.rfind(|c: char| !c.is_ascii_digit())? + 1;
-    if digits_start >= stem.len() {
-        return None;
-    }
-    let num: u64 = stem[digits_start..].parse().ok()?;
-    let width = stem.len() - digits_start;
-    let next = format!("{:0width$}", num + ahead, width = width);
-    let mut out = format!(
-        "{}/{}{}{}",
-        &path[..slash],
-        &stem[..digits_start],
-        next,
-        ext
-    );
-    if let Some(q) = query {
-        out.push('?');
-        out.push_str(q);
-    }
-    Some(out)
-}
-
-/// Spawn a background fetch for the next segment after
-/// `upstream` (N+1 only). Deduped against the cache (in-flight
-/// placeholders included) and capped at PREFETCH_MAX_INFLIGHT
-/// concurrent fetches; failures simply drop the placeholder so
-/// the player's own request retries upstream normally.
-fn spawn_prefetch(state: Arc<ProxyState>, upstream: &str, headers: &HashMap<String, String>) {
-    let Some(next) = next_segment_url(upstream, PREFETCH_AHEAD) else {
-        return;
-    };
-    {
-        let mut cache = state.prefetch.lock().unwrap();
-        // Drop stale entries; never clear the whole cache (that
-        // evicted in-flight placeholders and caused duplicate
-        // upstream fetches for the same segment).
-        cache.retain(|_, e| e.at.elapsed().as_secs() < PREFETCH_TTL_SECS);
-        if cache.contains_key(&next) {
-            return;
-        }
-        let inflight = cache.values().filter(|e| e.bytes.is_none()).count();
-        if inflight >= PREFETCH_MAX_INFLIGHT {
-            return;
-        }
-        let total: usize = cache
-            .values()
-            .map(|e| e.bytes.as_ref().map(|b| b.len()).unwrap_or(0))
-            .sum();
-        if total >= PREFETCH_MAX_BYTES {
-            return;
-        }
-        cache.insert(
-            next.clone(),
-            PrefetchEntry {
-                bytes: None,
-                content_type: String::new(),
-                at: std::time::Instant::now(),
-            },
-        );
-    }
-    let st = Arc::clone(&state);
-    let hdrs = headers.clone();
-    tokio::spawn(async move {
-        let mut req = st
-            .client()
-            .get(&next)
-            .timeout(std::time::Duration::from_secs(SEGMENT_TIMEOUT_SECS));
-        for (k, v) in &hdrs {
-            req = req.header(k.as_str(), v.as_str());
-        }
-        let fetched = match req.send().await {
-            Ok(resp) if resp.status().is_success() => {
-                let ctype = resp
-                    .headers()
-                    .get(reqwest::header::CONTENT_TYPE)
-                    .and_then(|v| v.to_str().ok())
-                    .unwrap_or("")
-                    .to_string();
-                match resp.bytes().await {
-                    Ok(b)
-                        if !b.is_empty()
-                            && b.len() <= 8 * 1024 * 1024
-                            && !looks_like_playlist(&b)
-                            && !looks_like_mpd(&b) =>
-                    {
-                        Some((Arc::new(b.to_vec()), ctype))
-                    }
-                    _ => None,
-                }
-            }
-            _ => None,
-        };
-        let mut cache = st.prefetch.lock().unwrap();
-        match fetched {
-            Some((bytes, ctype)) => {
-                // Only complete our own placeholder: if a coalesced
-                // waiter already gave up and removed it, still cache
-                // the bytes — they are the correct segment and a
-                // retry/seek-back may ask again within the TTL.
-                cache.insert(
-                    next,
-                    PrefetchEntry {
-                        bytes: Some(bytes),
-                        content_type: ctype,
-                        at: std::time::Instant::now(),
-                    },
-                );
-            }
-            None => {
-                // Drop only an in-flight placeholder, never bytes a
-                // later fetch already landed.
-                if matches!(cache.get(&next), Some(e) if e.bytes.is_none()) {
-                    cache.remove(&next);
-                }
-            }
-        }
-    });
-}
-
-/// Coalesced prefetch read: a completed entry is taken at once;
-/// an in-flight entry is awaited (the player's request joins the
-/// background fetch instead of duplicating it upstream); no entry
-/// — or a placeholder older than the segment timeout, whose
-/// fetch is presumed dead — returns None and the caller fetches
-/// upstream itself.
-async fn wait_prefetched(
-    state: &ProxyState,
-    upstream: &str,
-) -> Option<(Arc<Vec<u8>>, String)> {
-    let deadline = std::time::Instant::now()
-        + std::time::Duration::from_secs(SEGMENT_TIMEOUT_SECS + 5);
-    loop {
-        {
-            let mut cache = state.prefetch.lock().unwrap();
-            match cache.get(upstream) {
-                None => return None,
-                Some(entry) if entry.bytes.is_some() => {
-                    if entry.at.elapsed().as_secs() >= PREFETCH_TTL_SECS {
-                        cache.remove(upstream);
-                        return None;
-                    }
-                    let bytes = entry.bytes.clone().unwrap();
-                    let ctype = entry.content_type.clone();
-                    cache.remove(upstream);
-                    return Some((bytes, ctype));
-                }
-                Some(entry) => {
-                    if entry.at.elapsed().as_secs() > SEGMENT_TIMEOUT_SECS + 5
-                        || std::time::Instant::now() >= deadline
-                    {
-                        cache.remove(upstream);
-                        return None;
-                    }
-                }
-            }
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-    }
-}
+// v2.0.9 wired an N+1 segment prefetch into this proxy: serving
+// segment N spawned a background fetch of N+1 before N itself was
+// fetched. That is the opposite of how the native source apps
+// play — LivXow (Media3 ExoPlayer) fetches segments strictly
+// sequentially, one at a time, direct. The prefetch hurt three
+// ways: N+1 competed with N for the same thin pipe, so N landed
+// later; a prefetched segment served from memory looked like
+// near-infinite throughput to dash.js/hls.js ABR, which then
+// climbed to a rung the pipe could not sustain; and a player
+// request arriving mid-prefetch coalesced onto that background
+// fetch, so a slow speculative fetch became the playback fetch
+// with no way to abandon it. The whole path (cache, spawn,
+// coalescing wait) is removed: the proxy now fetches exactly
+// what the player asks for, in the order it asks — sequential,
+// like Exo. Buffer depth comes from the player's live delay +
+// buffer targets, not from guessing segment URLs.
 
 // ---------------------------------------------------------------------------
 // Loopback proxy server
@@ -999,11 +822,18 @@ struct UpstreamTarget {
 const SEGMENT_TIMEOUT_SECS: u64 = 20;
 /// Upstream timeout for playlists / manifests (30 s).
 const MANIFEST_TIMEOUT_SECS: u64 = 30;
-/// TCP/TLS connect timeout for every upstream fetch.
-const CONNECT_TIMEOUT_SECS: u64 = 10;
-/// Read-idle timeout: no bytes for this long = stalled upstream.
-/// Resets after every successful read, so it bounds stalls without
-/// bounding total stream duration (live TS runs for hours).
+/// TCP/TLS connect timeout for every upstream fetch: 8 s, the
+/// ExoPlayer DefaultHttpDataSource default.
+const CONNECT_TIMEOUT_SECS: u64 = 8;
+/// Segment/manifest read-idle timeout: 8 s with no bytes =
+/// stalled upstream, the ExoPlayer DefaultHttpDataSource read
+/// timeout. Resets after every successful read, so a slow but
+/// flowing segment is never cut; a hung one fails in 8 s instead
+/// of holding a segment slot for 20 s.
+const SEGMENT_READ_TIMEOUT_SECS: u64 = 8;
+/// Live MPEG-TS read-idle timeout. The body is infinite and
+/// bursty, so it keeps the long bound: 20 s with no bytes at all
+/// = dead upstream, while normal burst gaps never trip it.
 const READ_IDLE_TIMEOUT_SECS: u64 = 20;
 
 /// Total-body deadline for one upstream fetch, if any. Manifests and
@@ -1234,28 +1064,10 @@ async fn handle_head(
         sessions.get(&target.master).and_then(|s| s.drm.clone())
     };
 
-    // Segment prefetch (N+1 only, coalesced): a cache hit serves
-    // instantly and spawns the next segment; a miss spawns N+1
-    // BEFORE fetching N so its TTFB overlaps N's download instead
-    // of serialising after it. Manifests, live TS and Range
-    // requests always go upstream and never spawn.
-    if !target.is_manifest && !target.is_live_ts && !headers.contains_key("range") {
-        if let Some((bytes, ctype)) = wait_prefetched(&state, &target.upstream).await {
-            spawn_prefetch(Arc::clone(&state), &target.upstream, &target.headers);
-            let ctype = if ctype.is_empty() {
-                "video/mp2t"
-            } else {
-                ctype.as_str()
-            };
-            respond(stream, 200, ctype, &bytes).await?;
-            return Ok(true);
-        }
-        spawn_prefetch(Arc::clone(&state), &target.upstream, &target.headers);
-    }
     // Per-request total timeout for finite bodies (segments 20 s,
     // manifests 30 s); none for a live TS master stream — the
     // client's connect + read-idle timeouts bound that instead.
-    let mut req = state.client().get(&target.upstream);
+    let mut req = state.client_for(target.is_live_ts).get(&target.upstream);
     if let Some(total) = upstream_total_timeout(target.is_manifest, target.is_live_ts) {
         req = req.timeout(total);
     }
@@ -1726,34 +1538,13 @@ async fn write_chunk(stream: &mut TcpStream, data: &[u8]) -> Result<(), String> 
 mod tests {
     use super::*;
 
-    #[test]
-    fn next_segment_url_increments_filename_number() {
-        assert_eq!(
-            next_segment_url("https://cdn.example/cenc_video_6_0_15349.mp4?m=123", 1).unwrap(),
-            "https://cdn.example/cenc_video_6_0_15350.mp4?m=123"
-        );
-        assert_eq!(
-            next_segment_url("https://cdn.example/seg009.ts", 2).unwrap(),
-            "https://cdn.example/seg011.ts"
-        );
-        assert!(next_segment_url("https://cdn.example/init.mp4", 1).is_none());
-        assert!(next_segment_url("https://cdn.example/init_4.mp4", 1).is_none());
-        assert!(next_segment_url("https://cdn.example/master.m3u8", 1).is_none());
-        assert!(next_segment_url("https://cdn.example/key.bin", 1).is_none());
-        assert!(next_segment_url("https://cdn.example/highlight123.mov", 1).is_none());
-        assert_eq!(
-            next_segment_url("https://cdn.example/cenc_audio_0_15349.mp4", 1).unwrap(),
-            "https://cdn.example/cenc_audio_0_15350.mp4"
-        );
-    }
-
-
-    /// Prefetch wiring (v2.0.9): fetching segment N spawns N+1
-    /// only, in parallel; fetching N+1 coalesces onto that fetch
-    /// (exactly one upstream hit per segment, never a duplicate);
-    /// the cache hit spawns the following segment.
+    /// Sequential fetch only (v2.0.10): serving segment N must
+    /// NOT fetch N+1 in the background (the v2.0.9 N+1 prefetch
+    /// stole bandwidth from N and inflated ABR on cache hits).
+    /// Each segment is fetched exactly once, when the player
+    /// asks for it — like ExoPlayer.
     #[tokio::test]
-    async fn proxy_prefetch_next_segment_coalesced_n_plus_1_only() {
+    async fn proxy_fetches_segments_sequentially_no_prefetch() {
         use std::sync::atomic::{AtomicUsize, Ordering};
         let hits: Arc<Mutex<HashMap<String, Arc<AtomicUsize>>>> =
             Arc::new(Mutex::new(HashMap::new()));
@@ -1763,11 +1554,15 @@ mod tests {
             let hits = Arc::clone(&hits);
             async move {
                 loop {
-                    let Ok((mut sock, _)) = upstream.accept().await else { break };
+                    let Ok((mut sock, _)) = upstream.accept().await else {
+                        break;
+                    };
                     let hits = Arc::clone(&hits);
                     tokio::spawn(async move {
                         let mut buf = [0u8; 4096];
-                        let Ok(n) = sock.read(&mut buf).await else { return };
+                        let Ok(n) = sock.read(&mut buf).await else {
+                            return;
+                        };
                         let head = String::from_utf8_lossy(&buf[..n]).into_owned();
                         let path = head
                             .split_whitespace()
@@ -1783,9 +1578,6 @@ mod tests {
                                 .or_insert_with(|| Arc::new(AtomicUsize::new(0)))
                                 .fetch_add(1, Ordering::SeqCst);
                         }
-                        // Segment TTFB/transfer delay: prefetch must
-                        // overlap it, not serialise after it.
-                        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
                         let body = format!("segment-body:{path}");
                         let resp = format!(
                             "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -1837,23 +1629,35 @@ mod tests {
                     .expect("proxy read")
             }
         };
-        // N: miss, spawns N+1 in parallel.
         let body = fetch_seg(100).await;
         assert_eq!(body, "segment-body:/cenc_video_4_0_100.mp4");
-        // Give the prefetch time to land; N+2 must NOT be fetched.
+        // No background fetch of the next segment, ever.
         tokio::time::sleep(std::time::Duration::from_millis(400)).await;
         assert_eq!(hit_count(&hits, "/cenc_video_4_0_100.mp4"), 1);
-        assert_eq!(hit_count(&hits, "/cenc_video_4_0_101.mp4"), 1, "N+1 prefetched");
-        assert_eq!(hit_count(&hits, "/cenc_video_4_0_102.mp4"), 0, "N+2 not prefetched");
-        // N+1: cache hit (no second upstream fetch), spawns N+2.
+        assert_eq!(
+            hit_count(&hits, "/cenc_video_4_0_101.mp4"),
+            0,
+            "N+1 not prefetched"
+        );
+        // The player asking for N+1 fetches it once, on demand.
         let body = fetch_seg(101).await;
         assert_eq!(body, "segment-body:/cenc_video_4_0_101.mp4");
-        assert_eq!(hit_count(&hits, "/cenc_video_4_0_101.mp4"), 1, "coalesced, not duplicated");
+        assert_eq!(hit_count(&hits, "/cenc_video_4_0_101.mp4"), 1);
         tokio::time::sleep(std::time::Duration::from_millis(400)).await;
-        assert_eq!(hit_count(&hits, "/cenc_video_4_0_102.mp4"), 1, "cache hit spawned next");
-        let body = fetch_seg(102).await;
-        assert_eq!(body, "segment-body:/cenc_video_4_0_102.mp4");
-        assert_eq!(hit_count(&hits, "/cenc_video_4_0_102.mp4"), 1);
+        assert_eq!(
+            hit_count(&hits, "/cenc_video_4_0_102.mp4"),
+            0,
+            "N+2 not prefetched"
+        );
+    }
+
+    #[test]
+    fn exo_class_timeouts_segment_8s_live_ts_keeps_20s() {
+        assert_eq!(CONNECT_TIMEOUT_SECS, 8);
+        assert_eq!(SEGMENT_READ_TIMEOUT_SECS, 8);
+        assert_eq!(READ_IDLE_TIMEOUT_SECS, 20);
+        // Live TS still gets no total-body deadline.
+        assert_eq!(upstream_total_timeout(false, true), None);
     }
 
     #[test]

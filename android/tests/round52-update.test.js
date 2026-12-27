@@ -1,4 +1,4 @@
-// v2.0.9: update from unified VertexTV repo, setup + APK.
+// v2.0.10: update from unified VertexTV repo, setup + APK.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -19,8 +19,8 @@ test('updater dialog downloads on windows and android', () => {
   assert.match(js, /installApk\(apkPath\)/);
   assert.match(js, /Allow VertexTV to install apps/);
 });
-test('version 2.0.9', () => {
-  assert.match(read('src-tauri/tauri.conf.json'), /"version": "2.0.9"/);
+test('version 2.0.10', () => {
+  assert.match(read('src-tauri/tauri.conf.json'), /"version": "2.0.10"/);
 });
 test('android native installer bridge + permission', () => {
   const kt = read('src-tauri/gen/android/app/src/main/java/tv/vertex/desktop/MainActivity.kt');
@@ -29,5 +29,5 @@ test('android native installer bridge + permission', () => {
   assert.match(kt, /application\/vnd\.android\.package-archive/);
   assert.match(read('src-tauri/gen/android/app/src/main/AndroidManifest.xml'), /REQUEST_INSTALL_PACKAGES/);
   assert.match(read('src-tauri/gen/android/app/src/main/res/xml/file_paths.xml'), /files-path name="updates"/);
-  assert.match(read('src-tauri/tauri.android.conf.json'), /"versionCode": 2009/);
+  assert.match(read('src-tauri/tauri.android.conf.json'), /"versionCode": 2010/);
 });

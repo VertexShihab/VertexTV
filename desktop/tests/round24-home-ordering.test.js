@@ -1,4 +1,4 @@
-// Round 24 (v2.0.9 local): Home ordering — top league/event
+// Round 24 (v2.0.10 local): Home ordering — top league/event
 // matches always on top, every source (all five render Home
 // through renderEvents).
 // Tiers: World Cup, major continental national, UCL, top-5
@@ -319,14 +319,14 @@ test('team page wiring: one page, both kinds through the boxes', () => {
   assert.match(app, /'LaLiga', 'NS', 'Not Started', 2880, 'Round 19'/);
 });
 
-test('version 2.0.9 in every stamp', () => {
+test('version 2.0.10 in every stamp', () => {
   const conf = JSON.parse(fs.readFileSync(
     path.join(root, 'src-tauri/tauri.conf.json'), 'utf8').replace(/\r\n/g, '\n'));
-  assert.equal(conf.version, '2.0.9');
+  assert.equal(conf.version, '2.0.10');
   for (const rel of ['src-tauri/Cargo.toml', 'src/index.html',
     'src/app.js', 'src/anifam-final.js']) {
     const text = fs.readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
-    assert.ok(text.includes('2.0.9'), rel);
+    assert.ok(text.includes('2.0.10'), rel);
     assert.ok(!text.includes('0.4.40'), rel + ' stale stamp');
   }
 });
