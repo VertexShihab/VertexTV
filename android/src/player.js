@@ -192,7 +192,7 @@
   const BUFFER_PREF_KEY = 'vertex.bufferPref';
   const HLS_COMMON = {
     backBufferLength: 300, // DVR window retention behind playhead
-    startLevel: -1, // auto start level
+    startLevel: 0, // start lowest rung, ABR climbs (native-player style)
     capLevelToPlayerSize: true,
     // Slightly conservative ABR: a CDN that answers probes fast can still
     // undershoot a 1080p rung, and the old 0.9/0.75 pair kept choosing it.

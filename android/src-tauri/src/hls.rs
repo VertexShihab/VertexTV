@@ -1185,7 +1185,6 @@ async fn handle_head(
     // and keep the pipeline full (see spawn_prefetch). Manifests,
     // live TS and Range requests always go upstream.
     if !target.is_manifest && !target.is_live_ts && !headers.contains_key("range") {
-        spawn_prefetch(Arc::clone(&state), &target.upstream, &target.headers);
         if let Some((bytes, ctype)) = take_prefetched(&state, &target.upstream) {
             let ctype = if ctype.is_empty() {
                 "video/mp2t"

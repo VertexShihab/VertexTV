@@ -878,7 +878,7 @@ async function mockInvoke(cmd, args) {
       window.__sofaRetryDone = true;
       return Promise.resolve(true);
     case 'app_version':
-      return Promise.resolve('2.0.6');
+      return Promise.resolve('2.0.7');
     case 'resolve_stream':
     case 'resolve_channel': {
       // Fixture: c1's SD server is the known-dead one (403), so
@@ -1117,7 +1117,7 @@ async function mockInvoke(cmd, args) {
       return Promise.reject(new Error('mock: no ?mockStream= given'));
     }
     case 'check_update':
-      return Promise.resolve({ current: '2.0.6', latest: null, available: false, url: null, asset: null, os: 'windows' });
+      return Promise.resolve({ current: '2.0.7', latest: null, available: false, url: null, asset: null, os: 'windows' });
     case 'download_update':
       return Promise.resolve({ version: (args && args.version) || '', name: (args && args.asset && args.asset.name) || '', size: (args && args.asset && args.asset.size) || 0 });
     case 'cancel_update_download':
@@ -1434,7 +1434,7 @@ const state = {
   scoresCap: 60,
   heroScores: {}, // sport -> ESPN score list, feeding the row scores
   rowScoreIndex: {}, // sport -> Map("normA|normB" -> score record), for row scores
-  version: '2.0.6',
+  version: '2.0.7',
   expandedGroups: new Set(), // league names expanded past the 5-row cap
   loaded: { home: false, channels: false, highlights: false, scores: false, iptv: false },
   // Bumped on every successful feed load / favourite toggle; the
@@ -8371,14 +8371,11 @@ async function raceStreams(options, onProbe) {
     workers.push((async () => {
       while (queue.length) {
         if (winnerSettled) {
-          // Playback started: background panel probes continue on
-          // ONE worker with a gap between servers. The old shape
-          // (2 workers resuming together 8 s after the winner)
-          // landed a probe burst ~10 s into playback and starved
-          // / invalidated the playing session on every source.
-          if (i >= 1) return;
-          await new Promise((r) => setTimeout(r, 2000));
-          if (!queue.length) return;
+          // Playback started: stop probing other servers entirely,
+          // like the native source apps (one stream, full bandwidth
+          // to the player). Background probes competed with segment
+          // downloads and stalled playback on every source.
+          return;
         }
         await attempt(queue.shift());
       }

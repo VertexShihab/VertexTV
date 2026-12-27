@@ -30,11 +30,12 @@ mod iptv;
 mod last_good;
 mod livescore;
 mod net;
-// Endpoint/key obfuscation: build.rs rewrites the feed-source
-// modules (crexify, livxow, maxliv, meda, playz, source) into
-// OUT_DIR with sensitive literals encoded; obf decodes once.
-mod obf;
-include!(concat!(env!("OUT_DIR"), "/obf_mods.rs"));
+mod crexify;
+mod livxow;
+mod maxliv;
+mod meda;
+mod playz;
+mod source;
 mod resolve;
 mod sofascore;
 mod update;

@@ -3,7 +3,7 @@ const app=fs.readFileSync('src/app.js','utf8'),player=fs.readFileSync('src/playe
 const hls=fs.readFileSync('src-tauri/src/hls.rs','utf8'),resolve=fs.readFileSync('src-tauri/src/resolve.rs','utf8');
 assert(hls.includes('MAX_SESSIONS: usize = 256'));
 assert(!app.includes('bgQuietDone'));
-assert(app.includes('if (i >= 1) return;'));
+assert(app.includes('stop probing other servers entirely'));
 assert(player.includes('P._watchTrips = 0;\n      P._escalateRecovery();'));
 assert(player.includes('stream.resolve(true)'));
 assert(resolve.includes('clear_source_cache(feed_source)'));

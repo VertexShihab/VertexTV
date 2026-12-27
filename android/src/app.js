@@ -1288,7 +1288,7 @@ const state = {
   scoresCap: 60,
   heroScores: {}, // sport -> ESPN score list, feeding the row scores
   rowScoreIndex: {}, // sport -> Map("normA|normB" -> score record), for row scores
-  version: '2.0.6',
+  version: '2.0.7',
   expandedGroups: new Set(), // league names expanded past the 5-row cap
   loaded: { home: false, channels: false, highlights: false, scores: false, iptv: false },
   // Bumped on every successful feed load / favourite toggle; the
@@ -7730,14 +7730,11 @@ async function raceStreams(options, onProbe) {
     workers.push((async () => {
       while (queue.length) {
         if (winnerSettled) {
-          // Playback started: background panel probes continue on
-          // ONE worker with a gap between servers. The old shape
-          // (2 workers resuming together 8 s after the winner)
-          // landed a probe burst ~10 s into playback and starved
-          // / invalidated the playing session on every source.
-          if (i >= 1) return;
-          await new Promise((r) => setTimeout(r, 2000));
-          if (!queue.length) return;
+          // Playback started: stop probing other servers entirely,
+          // like the native source apps (one stream, full bandwidth
+          // to the player). Background probes competed with segment
+          // downloads and stalled playback on every source.
+          return;
         }
         await attempt(queue.shift());
       }

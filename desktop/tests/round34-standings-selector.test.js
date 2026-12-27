@@ -1,4 +1,4 @@
-// Round 34 (v2.0.6 local): Standings selector box at the top
+// Round 34 (v2.0.7 local): Standings selector box at the top
 // of the Standings tab — All competitions dropdown with every
 // club/national competition + icon, select filters the table
 // boxes, All shows all boxes.
