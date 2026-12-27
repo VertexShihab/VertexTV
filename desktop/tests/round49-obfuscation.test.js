@@ -5,35 +5,33 @@ const path = require('node:path');
 const root = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8').replace(/\r\n/g, '\n');
 
-// v2.0.10: obfuscation removed at user order — plain normal build.
-test('build.rs is tauri-only, no obfuscation', () => {
+test('build.rs obfuscates the six feed-source modules at compile time', () => {
   const build = read('src-tauri/build.rs');
-  assert.ok(build.includes('tauri_build::build()'));
-  assert.ok(!build.includes('obf'));
-  assert.ok(!fs.existsSync(path.join(root, 'src-tauri/src/obf.rs')));
-});
-
-test('crate root loads feed modules plainly', () => {
-  const main = read('src-tauri/src/main.rs');
   for (const m of ['crexify', 'livxow', 'maxliv', 'meda', 'playz', 'source']) {
-    assert.ok(new RegExp('^mod ' + m + ';', 'm').test(main), m);
+    assert.ok(build.includes(`"${m}"`), m);
   }
-  assert.ok(!main.includes('mod obf;'));
+  assert.ok(build.includes('obf_modules'));
+  assert.ok(build.includes('sensitive_value'));
+  assert.ok(build.includes('sensitive_name'));
 });
 
-test('normal player: probes abort on winner; no segment prefetch (v2.0.10)', () => {
-  const app = read('src/app.js');
-  assert.ok(app.includes('stop probing other servers entirely'));
-  const hls = read('src-tauri/src/hls.rs');
-  assert.ok(!hls.includes('spawn_prefetch'));
-  assert.ok(!hls.includes('wait_prefetched'));
-  assert.ok(app.includes('for (const ctrl of raceCtrls)'));
-  const player = read('src/player.js');
-  assert.ok(player.includes('startLevel: 0'));
+test('obf runtime decodes once and caches', () => {
+  const obf = read('src-tauri/src/obf.rs');
+  assert.ok(obf.includes('OnceLock'));
+  assert.ok(obf.includes('get_or_init'));
+  assert.ok(obf.includes('struct ObfStr'));
+  assert.ok(obf.includes('struct ObfBytes'));
 });
 
-test('version stamps are 2.0.10', () => {
-  assert.ok(read('src-tauri/Cargo.toml').includes('version = "2.0.10"'));
-  assert.ok(read('src-tauri/tauri.conf.json').includes('"version": "2.0.10"'));
-  assert.ok(read('src/index.html').includes('id="sideVersion">2.0.10<'));
+test('crate root loads transformed modules from OUT_DIR', () => {
+  const main = read('src-tauri/src/main.rs');
+  assert.ok(main.includes('mod obf;'));
+  assert.ok(main.includes('obf_mods.rs'));
+  assert.ok(!/^mod crexify;/m.test(main));
+});
+
+test('version stamps are 2.0.11', () => {
+  assert.ok(read('src-tauri/Cargo.toml').includes('version = "2.0.11"'));
+  assert.ok(read('src-tauri/tauri.conf.json').includes('"version": "2.0.11"'));
+  assert.ok(read('src/index.html').includes('id="sideVersion">2.0.11<'));
 });

@@ -24,11 +24,11 @@ test('identity unchanged, own dev port (AniFam owns 1420)', () => {
   assert.equal(conf.build.devUrl, 'http://localhost:1437');
   assert.match(html, /<title>VertexTV<\/title>/);
   // v2.0.10 AniFam-shell release: every stamp agrees.
-  assert.equal(conf.version, '2.0.10');
-  assert.match(read('src-tauri/Cargo.toml'), /^version = "2.0.10"$/m);
-  assert.match(read('src-tauri/Cargo.lock'), /name = "vertextv"\nversion = "2.0.10"/);
-  assert.match(html, /id="sideVersion">2.0.10</);
-  assert.match(html, /id="aboutVersion">2.0.10</);
+  assert.equal(conf.version, '2.0.11');
+  assert.match(read('src-tauri/Cargo.toml'), /^version = "2.0.11"$/m);
+  assert.match(read('src-tauri/Cargo.lock'), /name = "vertextv"\nversion = "2.0.11"/);
+  assert.match(html, /id="sideVersion">2.0.11</);
+  assert.match(html, /id="aboutVersion">2.0.11</);
   assert.doesNotMatch(read('src/app.js'), /0\.4\.28/);
 });
 

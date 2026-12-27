@@ -2438,6 +2438,19 @@
     }
     P._enforceLiveRate();
     player.initialize(v, url, false);
+    // dash.js starts its dynamic-manifest refresh timer only when the
+    // native video element fires `play` (PlaybackController ->
+    // PLAYBACK_STARTED -> ManifestUpdater). This attach calls v.play()
+    // before the player's listeners exist, so that first `play` can be
+    // missed; the MPD then never refreshes and a live DASH stream
+    // stalls once the initial window/Period is exhausted (Willow,
+    // FanCode, etc., on PC + Android). Replay `play` once when real
+    // playback starts; harmless if dash.js already received it.
+    const kickDashStarted = () => {
+      if (gen !== P._gen || P.dash !== player) return;
+      try { v.dispatchEvent(new Event('play')); } catch (_) { /* best-effort */ }
+    };
+    v.addEventListener('playing', kickDashStarted, { once: true });
     v.play().catch((e) => P._autoplayBlocked(e)); // play first, buffer after
     player.on(dashjs.MediaPlayer.events.STREAM_INITIALIZED, () => {
       if (gen !== P._gen) return;
@@ -2454,6 +2467,10 @@
       // stream is not video yet.
       P._setStage('First frame…');
       v.play().catch((e) => P._autoplayBlocked(e));
+      // Belt-and-braces: make sure dash.js starts its MPD refresh timer
+      // even if the native play/playing events were consumed before its
+      // listeners attached. Duplicate PLAYBACK_STARTED is harmless.
+      setTimeout(kickDashStarted, 250);
     });
     player.on(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, () => P._paintQuality());
     if (dashjs.MediaPlayer.events.KEY_SYSTEM_SELECTED) {

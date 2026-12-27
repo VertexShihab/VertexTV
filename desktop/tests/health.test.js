@@ -485,6 +485,37 @@ test('raceStreams: success online, 403 offline, inconclusive keeps verdict', asy
   assert.equal(flakyOffline.available, true, 'inconclusive keeps it selectable');
 });
 
+test('raceStreams: ping cache reuses fresh online verdict without re-probing', async () => {
+  const { F } = loadApp();
+  let resolves = 0;
+  const mk = () => ({
+    label: 'A', available: true, health: 'unknown',
+    latencyMs: null, fastest: false, failReason: null, _resolved: null,
+    _pingKey: 'playz:ch:cCache:0',
+    resolve: async () => {
+      resolves++;
+      return { proxy_url: 'http://fixture.invalid/cache.m3u8' };
+    },
+  });
+  const first = mk();
+  const r1 = await F.raceStreams([first]);
+  await r1.done;
+  assert.equal(r1.winner, first);
+  assert.equal(resolves, 1);
+  assert.equal(first.health, 'online');
+  // Reopening the same channel within a minute reuses the verdict:
+  // no second resolve/probe, but the winner is still resolved fresh
+  // by the player (opt._resolved stays null).
+  const second = mk();
+  const r2 = await F.raceStreams([second]);
+  assert.equal(r2.winner, second);
+  assert.equal(resolves, 1, 'cached verdict skips resolve/probe');
+  assert.equal(second.health, 'online');
+  assert.equal(second.pingMs, first.pingMs);
+  assert.equal(second.latencyMs, first.latencyMs);
+  assert.equal(second._resolved, null);
+});
+
 test('raceStreams: quality-scored winner in grace window; 451 offline', async () => {
   const { F } = loadApp();
   const mk = (label, ms, url) => ({

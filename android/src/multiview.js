@@ -1006,8 +1006,18 @@
       } catch (_) { /* defaults stand if a setting name ever drifts */ }
     }
     player.initialize(v, url, false);
+    // See player.js _attachDash: replay `play` when playback starts so
+    // dash.js starts its dynamic-manifest refresh timer reliably.
+    var kickDashStarted = function () {
+      if (gen !== tile.gen) return;
+      try { v.dispatchEvent(new Event('play')); } catch (_) { /* best-effort */ }
+    };
+    v.addEventListener('playing', kickDashStarted, { once: true });
     player.on(dashjs.MediaPlayer.events.STREAM_INITIALIZED, function () {
-      if (gen === tile.gen) safePlay(tile);
+      if (gen === tile.gen) {
+        safePlay(tile);
+        setTimeout(kickDashStarted, 250);
+      }
     });
     if (dashjs.MediaPlayer.events.KEY_SYSTEM_SELECTED) {
       player.on(dashjs.MediaPlayer.events.KEY_SYSTEM_SELECTED, function (e) {

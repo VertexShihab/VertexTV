@@ -209,7 +209,7 @@ test('HLS buffer presets: balanced is the Sportzfy v32 class mapping', async () 
   assert.equal(P._bufferPref(), 'balanced', 'unknown pref falls back to balanced');
 });
 
-test('DASH buffer presets: Exo delay 30, default buffer 60, top 90 (v2.0.10)', async () => {
+test('DASH buffer presets: Exo delay 30, default buffer 60, top 90 (v2.0.11)', async () => {
   const { P, sandbox, store } = loadPlayer();
   const dash = fakeDash(sandbox);
   liveCtx(P);

@@ -54,8 +54,8 @@ test('multi-view: waiting after play circle only, first load text', () => {
   assert.match(mv, /addEventListener\('waiting', function \(\) \{\n      \/\/ Buffering after play: circle only/);
 });
 
-test('version 2.0.10 stamps', () => {
+test('version 2.0.11 stamps', () => {
   const conf = JSON.parse(src('../src-tauri/tauri.conf.json'));
-  assert.equal(conf.version, '2.0.10');
-  assert.match(src('index.html'), /2.0.10/);
+  assert.equal(conf.version, '2.0.11');
+  assert.match(src('index.html'), /2.0.11/);
 });

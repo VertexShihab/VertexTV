@@ -70,7 +70,7 @@ test('skeleton partial paint for detail loading', () => {
   assert.match(js, /skel skel-card/);
 });
 
-test('version 2.0.10 stamps', () => {
-  assert.match(read('src-tauri/tauri.conf.json'), /"version": "2.0.10"/);
-  assert.match(read('src/index.html'), /2.0.10/);
+test('version 2.0.11 stamps', () => {
+  assert.match(read('src-tauri/tauri.conf.json'), /"version": "2.0.11"/);
+  assert.match(read('src/index.html'), /2.0.11/);
 });

@@ -17,10 +17,10 @@ const main = fs.readFileSync(path.join(root, 'src-tauri/src/main.rs'), 'utf8').r
 const conf = JSON.parse(fs.readFileSync(
   path.join(root, 'src-tauri/tauri.conf.json'), 'utf8').replace(/\r\n/g, '\n'));
 
-test('version 2.0.10 stamps', () => {
-  assert.equal(conf.version, '2.0.10');
-  assert.match(app, /version: '2.0.10'/);
-  assert.match(html, /id="sideVersion">2.0.10</);
+test('version 2.0.11 stamps', () => {
+  assert.equal(conf.version, '2.0.11');
+  assert.match(app, /version: '2.0.11'/);
+  assert.match(html, /id="sideVersion">2.0.11</);
 });
 
 test('no Scores Watch join; Home Watch Now stays', () => {

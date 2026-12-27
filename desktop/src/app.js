@@ -878,7 +878,7 @@ async function mockInvoke(cmd, args) {
       window.__sofaRetryDone = true;
       return Promise.resolve(true);
     case 'app_version':
-      return Promise.resolve('2.0.10');
+      return Promise.resolve('2.0.11');
     case 'resolve_stream':
     case 'resolve_channel': {
       // Fixture: c1's SD server is the known-dead one (403), so
@@ -1117,7 +1117,7 @@ async function mockInvoke(cmd, args) {
       return Promise.reject(new Error('mock: no ?mockStream= given'));
     }
     case 'check_update':
-      return Promise.resolve({ current: '2.0.10', latest: null, available: false, url: null, asset: null, os: 'windows' });
+      return Promise.resolve({ current: '2.0.11', latest: null, available: false, url: null, asset: null, os: 'windows' });
     case 'download_update':
       return Promise.resolve({ version: (args && args.version) || '', name: (args && args.asset && args.asset.name) || '', size: (args && args.asset && args.asset.size) || 0 });
     case 'cancel_update_download':
@@ -1434,7 +1434,7 @@ const state = {
   scoresCap: 60,
   heroScores: {}, // sport -> ESPN score list, feeding the row scores
   rowScoreIndex: {}, // sport -> Map("normA|normB" -> score record), for row scores
-  version: '2.0.10',
+  version: '2.0.11',
   expandedGroups: new Set(), // league names expanded past the 5-row cap
   loaded: { home: false, channels: false, highlights: false, scores: false, iptv: false },
   // Bumped on every successful feed load / favourite toggle; the
@@ -7926,6 +7926,14 @@ function scheduleStartupPrefetch() {
 const RACE_CAP_MS = 5000;
 const RACE_SERVERS = 6;
 const RACE_GRACE_MS = 120;
+// Ping cache (Shihab 2026-12-24, desktop parity 2026-12-27):
+// reopening the same match/channel within a minute reuses the
+// measured ping/playable verdict instead of re-probing every server
+// — winner first from cache, background probes only for servers with
+// no fresh verdict. The winner still resolves fresh in the player, so
+// tokens never go stale.
+const pingCache = new Map(); // _pingKey -> {pingMs, latencyMs, playable, health, at}
+const PING_CACHE_MS = 60 * 1000;
 
 // Advertised height from the server label/type ("1080p", "FHD",
 // "HD", "SD"), 0 when the feed does not say. Only a ranking hint —
@@ -7982,6 +7990,7 @@ function buildEventOptions(ev, srcOverride) {
     failReason: null,
     _resolved: null,
     _resolveP: null,
+    _pingKey: src + ':ev:' + ev.id + ':' + (s.id != null ? s.id : i),
     resolve: (force) => invoke('resolve_stream', { eventId: ev.id, streamId: s.id, source: src, force: !!force }),
   }));
 }
@@ -8275,6 +8284,22 @@ async function raceStreams(options, onProbe) {
     settleWinner(best ? best.opt : null);
   };
   const attempt = async (opt) => {
+    const cachedPing = opt._pingKey ? pingCache.get(opt._pingKey) : null;
+    if (cachedPing && Date.now() - cachedPing.at < PING_CACHE_MS
+        && cachedPing.health === 'online') {
+      opt.pingMs = cachedPing.pingMs;
+      opt.latencyMs = cachedPing.latencyMs;
+      opt.playable = cachedPing.playable;
+      opt.health = 'online';
+      successes.push({ opt, playable: !!opt.playable });
+      settled++;
+      const notify = onProbe || options._probeNotify;
+      if (typeof notify === 'function') { try { notify(opt); } catch (_) {} }
+      if (opt.playable && successes.filter((x) => x.playable).length === 1
+          && racers.length > 1) graceTimer = setTimeout(pickWinner, RACE_GRACE_MS);
+      if (settled >= racers.length) pickWinner();
+      return opt;
+    }
     const start = performance.now();
     // Per-attempt cap from when this server's turn starts, so a
     // queued server late in a long list still gets its full test.
@@ -8329,6 +8354,10 @@ async function raceStreams(options, onProbe) {
       // "time to playable" the ranking/failover order uses. The
       // displayed ping stays pingMs (manifest TTFB).
       opt.latencyMs = Math.round(performance.now() - start);
+      if (opt._pingKey) pingCache.set(opt._pingKey, {
+        pingMs: opt.pingMs, latencyMs: opt.latencyMs,
+        playable: !!opt.playable, health: 'online', at: Date.now(),
+      });
       successes.push({ opt, playable: !!opt.playable });
       if (opt.playable && successes.filter((s) => s.playable).length === 1
         && racers.length > 1) {
@@ -8599,6 +8628,7 @@ function channelOptions(ch, feedSource) {
       failReason: null,
       _resolved: null,
       _resolveP: null,
+      _pingKey: src + ':ch:' + chId + ':' + i,
       _healthKey: { channelId: chId, index: i, total: streams.length },
       resolve: (force) => invoke('resolve_channel', { channelId: chId, streamIndex: i, source: src, force: !!force }),
     };
