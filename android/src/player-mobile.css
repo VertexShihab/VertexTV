@@ -1971,8 +1971,9 @@ html.mobile[data-theme] .p-behind.at-live button::before { box-shadow: none; }
 /* ==========================================================================
    Portrait player simplified (Shihab 2026-12-23 ~16:57): top row
    is back (left) + blue LIVE beside settings (right) only — no
-   title/league text, no multi-view. No seekbar row in portrait
-   (count + Go Live are fullscreen-only). Bottom row: match
+   title/league text, no multi-view. Seekbar row restored in
+   portrait (Shihab 2026-12-27): count + seekbar + Go Live sit
+   above the bottom row, same geometry as before. Bottom row: match
    time + score bar bottom-left (as before), mini + fullscreen
    bottom-right only — no aspect button (aspect stays in the
    settings sheet and fullscreen). Centre play/skip unchanged.
@@ -1980,8 +1981,6 @@ html.mobile[data-theme] .p-behind.at-live button::before { box-shadow: none; }
    ========================================================================== */
 html.mobile[data-theme] body:not(.player-window-fullscreen) #player-root:not(.m-native-fs):not(:fullscreen):not(.mini) .player-title,
 html.mobile[data-theme] body:not(.player-window-fullscreen) #player-root:not(.m-native-fs):not(:fullscreen):not(.mini) #p-multiview,
-html.mobile[data-theme] body:not(.player-window-fullscreen) #player-root:not(.m-native-fs):not(:fullscreen):not(.mini) .seek-row,
-html.mobile[data-theme] body:not(.player-window-fullscreen) #player-root:not(.m-native-fs):not(:fullscreen):not(.mini) .p-behind,
 html.mobile[data-theme] body:not(.player-window-fullscreen) #player-root:not(.m-native-fs):not(:fullscreen):not(.mini) #p-aspect {
   display: none !important;
 }

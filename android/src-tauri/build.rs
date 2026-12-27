@@ -48,7 +48,7 @@ fn encode(plain: &[u8], index: usize) -> (u32, Vec<u8>) {
 fn sensitive_name(name: &str) -> bool {
     matches!(
         name,
-        "API_BASE" | "API_HOST" | "FALLBACK_BASE" | "API_KEY" | "KEY" | "IV" | "SUB_A" | "SUB_B"
+        "API_BASE" | "API_HOST" | "FALLBACK_BASE" | "EMBED_BASE" | "API_KEY" | "KEY" | "IV" | "SUB_A" | "SUB_B"
     ) || name.starts_with("REMOTE_CONFIG_")
         || name.starts_with("KEY_")
         || name.starts_with("IV_")

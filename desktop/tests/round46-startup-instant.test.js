@@ -4,10 +4,10 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const app = fs.readFileSync('src/app.js', 'utf8').replace(/\r\n/g, '\n');
 
-test('round46: version 2.0.11 in every stamp', () => {
+test('round46: version 2.0.12 in every stamp', () => {
   for (const f of ['src/index.html', 'src/app.js', 'src/anifam-final.js',
     'src-tauri/tauri.conf.json', 'src-tauri/Cargo.toml']) {
-    assert.match(fs.readFileSync(f, 'utf8'), /2.0.11/, f);
+    assert.match(fs.readFileSync(f, 'utf8'), /2.0.12/, f);
   }
 });
 

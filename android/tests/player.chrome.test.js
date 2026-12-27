@@ -443,3 +443,12 @@ test('pure F11 fullscreen: app chrome hidden over player, Esc layer state', () =
   assert.match(css, /body\.player-window-fullscreen #player-root:not\(\.mini\) \{[^}]*position: fixed; inset: 0;/s);
   assert.match(css, /#player-root:fullscreen \{ position: fixed; inset: 0;/);
 });
+
+test('portrait seekbar restored: seek row + Go Live not hidden in portrait', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'player-mobile.css'), 'utf8');
+  const simplified = css.slice(css.indexOf('Portrait player simplified'));
+  assert.ok(!/:not\(\.mini\) \.seek-row/.test(simplified),
+    'seek row must not be in the portrait hide list');
+  assert.ok(!/:not\(\.mini\) \.p-behind/.test(simplified),
+    'Go Live must not be in the portrait hide list');
+});
