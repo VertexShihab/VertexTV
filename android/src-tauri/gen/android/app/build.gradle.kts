@@ -1,4 +1,5 @@
 import java.util.Properties
+import com.android.build.api.dsl.ApplicationExtension
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -26,7 +27,7 @@ val tauriProperties = Properties().apply {
     }
 }
 
-android {
+extensions.configure<ApplicationExtension> {
     compileSdk = 36
     namespace = "tv.vertex.desktop"
     defaultConfig {
