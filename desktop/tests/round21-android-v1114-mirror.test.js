@@ -20,12 +20,12 @@ const main = read('src-tauri/src/main.rs');
 const conf = JSON.parse(read('src-tauri/tauri.conf.json'));
 const cargo = read('src-tauri/Cargo.toml');
 
-test('version 2.0.16 in every stamp', () => {
-  assert.equal(conf.version, '2.0.16');
-  assert.match(cargo, /version = "2.0.16"/);
-  assert.match(app, /version: '2.0.16'/);
-  assert.match(html, /id="sideVersion">2.0.16</);
-  assert.match(html, /id="aboutVersion">2.0.16</);
+test('version 2.0.17 in every stamp', () => {
+  assert.equal(conf.version, '2.0.17');
+  assert.match(cargo, /version = "2.0.17"/);
+  assert.match(app, /version: '2.0.17'/);
+  assert.match(html, /id="sideVersion">2.0.17</);
+  assert.match(html, /id="aboutVersion">2.0.17</);
 });
 
 test('five sources only, PlayZ default, no Durbar/Vertex revived', () => {
@@ -161,5 +161,5 @@ test('Retry now button bypasses cooldown once, search debounce 450ms', () => {
   assert.match(app, /\}, 450\);/);
   assert.match(app, /q\.length < 3/);
   assert.doesNotMatch(app, /function prefetchAdjacentScores/);
-  assert.match(app, />= 180000\) loadScores\(true\);/);
+  assert.match(app, />= 55000\) loadScores\(true\);/);
 });

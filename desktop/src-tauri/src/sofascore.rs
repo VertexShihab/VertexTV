@@ -1120,7 +1120,7 @@ async fn pace() {
 }
 fn url_ttl(url: &str) -> Duration {
     if url.contains("/events/live") {
-        Duration::from_secs(60)
+        Duration::from_secs(30)
     } else if url.contains("scheduled-events")
         || url.contains("/categories")
         || url.contains("/seasons")
@@ -1211,7 +1211,7 @@ async fn get_json(client: &reqwest::Client, url: &str) -> Result<Value, String> 
 /// duplicate/concurrent calls inside the window. The allow_cache
 /// flag is part of the key so fresh-only rows never leak into
 /// cache-allowed mode or the reverse (same as espn.rs).
-const MEM_TTL: Duration = Duration::from_secs(40);
+const MEM_TTL: Duration = Duration::from_secs(25);
 type MemKey = (PathBuf, String, bool);
 
 fn mem_cache() -> &'static Mutex<HashMap<MemKey, (Arc<Vec<Value>>, Instant)>> {
@@ -1498,6 +1498,23 @@ async fn fetch_sofascore_scores(
         }
     }
     if let Some(rows) = live_rows {
+        // Ended fix (2026-12-28): scheduled rows are cached up to
+        // 6 h, so a match that was live when they were fetched
+        // resurfaced as live after FT once it left the live set.
+        // A scheduled row still marked in-play but absent from
+        // the fresh live set has finished: mark FT (score kept).
+        let live_ids: std::collections::HashSet<i64> = rows.iter()
+            .filter_map(|r| r.get("sofascoreId").and_then(|x| x.as_i64()))
+            .collect();
+        for row in out.iter_mut() {
+            let id = row.get("sofascoreId").and_then(|x| x.as_i64()).unwrap_or(0);
+            let short = row.get("status").and_then(|st| st.get("short"))
+                .and_then(|x| x.as_str()).unwrap_or("");
+            if id > 0 && !live_ids.contains(&id)
+                && matches!(short, "1H" | "2H" | "HT" | "ET" | "P") {
+                row["status"] = json!({"short": "FT", "long": "Match Finished", "elapsed": null});
+            }
+        }
         for row in rows {
             push_row(&mut out, row, true);
         }
@@ -1539,7 +1556,7 @@ async fn fetch_sofascore_scores(
 
 /// Detail memory cache (30 s): opening/refreshing a match sheet
 /// inside the window reuses the last incidents+statistics pair.
-const DETAIL_TTL: Duration = Duration::from_secs(120);
+const DETAIL_TTL: Duration = Duration::from_secs(60);
 
 fn detail_cache() -> &'static Mutex<HashMap<i64, (Value, Instant)>> {
     static CACHE: OnceLock<Mutex<HashMap<i64, (Value, Instant)>>> = OnceLock::new();
@@ -3050,7 +3067,7 @@ mod tests {
     #[test]
     fn url_ttl_classes() {
         assert_eq!(url_ttl("https://api.sofascore1.com/api/v1/sport/football/events/live"),
-            Duration::from_secs(60));
+            Duration::from_secs(30));
         assert_eq!(url_ttl("https://api.sofascore1.com/api/v1/category/1/scheduled-events/2026-12-24"),
             Duration::from_secs(6 * 60 * 60));
         assert_eq!(url_ttl("https://api.sofascore1.com/api/v1/search/all?q=real"),
@@ -3483,7 +3500,7 @@ mod tests {
         let now = Instant::now();
         assert!(!breaker_blocked(None, now));
         assert!(breaker_blocked(
-            Some(now + Duration::from_secs(60)),
+            Some(now + Duration::from_secs(30)),
             now
         ));
         assert!(!breaker_blocked(

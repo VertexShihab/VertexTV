@@ -88,7 +88,7 @@ test('date strip -3..+7, filter chips, source-independent', () => {
   assert.doesNotMatch(app, /watchEventFor|refreshLivePool/);
   // 90 s poll while visible (round21 pacing).
   assert.match(app, /state\.tab !== 'scores' \|\| document\.hidden/);
-  assert.match(app, /Date\.now\(\) - state\.scoresLoadedAt >= 180000\) loadScores\(true\);/);
+  assert.match(app, /Date\.now\(\) - state\.scoresLoadedAt >= 55000\) loadScores\(true\);/);
 });
 
 test('render: league groups, badge/crest hues, minute, logo fallback', () => {

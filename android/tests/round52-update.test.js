@@ -19,8 +19,8 @@ test('updater dialog downloads on windows and android', () => {
   assert.match(js, /installApk\(apkPath\)/);
   assert.match(js, /Allow VertexTV to install apps/);
 });
-test('version 2.0.16', () => {
-  assert.match(read('src-tauri/tauri.conf.json'), /"version": "2.0.16"/);
+test('version 2.0.17', () => {
+  assert.match(read('src-tauri/tauri.conf.json'), /"version": "2.0.17"/);
 });
 test('android native installer bridge + permission', () => {
   const kt = read('src-tauri/gen/android/app/src/main/java/tv/vertex/desktop/MainActivity.kt');

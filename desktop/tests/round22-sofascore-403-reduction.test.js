@@ -9,7 +9,7 @@ const app = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8').replace(/\r\n
 const html = fs.readFileSync(path.join(root, 'src/index.html'), 'utf8').replace(/\r\n/g, '\n');
 const conf = JSON.parse(fs.readFileSync(path.join(root, 'src-tauri/tauri.conf.json'), 'utf8').replace(/\r\n/g, '\n'));
 
-test('version 2.0.16 stamps', () => { assert.equal(conf.version, '2.0.16'); });
+test('version 2.0.17 stamps', () => { assert.equal(conf.version, '2.0.17'); });
 
 test('dead whole-sport never called, 21 essential club+national incl India/Bangladesh', () => {
   assert.doesNotMatch(rs, /sport\/football\/scheduled-events/);
@@ -41,11 +41,11 @@ test('breaker 15min persisted across restart, retry keeps cache', () => {
 test('cricket staggered, poll slower, team fanout caps', () => {
   assert.match(app, /function staggerCricket\(\)/);
   assert.match(app, /\}, 20000\);/);
-  assert.match(app, />= 180000\) loadScores\(true\);/);
+  assert.match(app, />= 55000\) loadScores\(true\);/);
   // Round25: standings fan-out is one dedicated paced Rust
   // command for every competition, no six-box cap.
   assert.match(app, /invoke\('get_sofascore_team_standings'/);
-  assert.match(rs, /DETAIL_TTL: Duration = Duration::from_secs\(120\)/);
+  assert.match(rs, /DETAIL_TTL: Duration = Duration::from_secs\(60\)/);
 });
 
 test('search close X exists and closes; header search kept on PC', () => {

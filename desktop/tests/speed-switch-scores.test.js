@@ -6,7 +6,7 @@ test('source switch visible only, never refetches scores',()=>{
  assert.match(sw,/state\.tab === 'home' \|\| watchWasMounted\) loadEvents/);
 });
 test('scores cache instant, allowCache, fresh 180s',()=>{
- assert.match(app,/scoresLoadedAt < 180000/);
+ assert.match(app,/scoresLoadedAt < 55000/);
  assert.match(app,/Stale-but-cached: paint now/);
  const chain=app.slice(app.indexOf('const chain = offset === 0'),app.indexOf('state.scoresDiag'));
  assert.doesNotMatch(chain,/allowCache: false/);

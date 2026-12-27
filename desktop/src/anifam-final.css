@@ -925,6 +925,12 @@ body.reduce-motion .sk-circle{animation:none !important}
 /* Round 18 (Android v1.1.11 mirror): dedicated option tabs,
    clean aligned match rows, hand-drag trending/featured,
    crest initials fallback. Theme vars only: dark/light. */
+#scoreMatchBody.score-detail{background:transparent;border:none;box-shadow:none;padding:0;margin-top:0}
+.score-box{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px 18px;box-shadow:var(--card-shadow);margin-bottom:12px;min-width:0}
+.score-box-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:8px}
+.score-box-head h3{margin:0;color:var(--text);font-size:16px}
+.score-box .score-scorers{border-bottom:none;padding-bottom:0;margin-bottom:0}
+.score-box .score-lineups,.score-box .score-stats,.score-box.score-h2h{margin-top:0;padding-top:0;border-top:none}
 .score-tabbar{position:sticky;top:64px;z-index:5;display:flex;gap:6px;margin:0 0 12px;padding:6px;border:1px solid var(--line);border-radius:999px;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(14px);overflow-x:auto;scrollbar-width:none}
 .score-tabbar::-webkit-scrollbar{display:none}
 .score-tab{flex:1 0 auto;min-height:40px;padding:8px 18px;border:none;border-radius:999px;background:transparent;color:var(--muted);font:inherit;font-size:13.5px;font-weight:750;cursor:pointer;white-space:nowrap}

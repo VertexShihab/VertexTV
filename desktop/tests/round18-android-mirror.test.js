@@ -33,7 +33,7 @@ test('clean rows: aligned grid, score pill only played, one-line meta, no Not St
 });
 
 test('dedicated tabs: team/player/competition/country one page', () => {
-  assert.match(app, /function scoreTabsHtml\(tabs\)/);
+  assert.match(app, /function scoreTabsHtml\(tabs, activeKey\)/);
   assert.match(app, /function bindScoreTabs\(root, onOpen\)/);
   assert.match(app, /data-score-tab/);
   assert.match(app, /data-score-panel/);
@@ -91,8 +91,8 @@ test('crest initials fallback: img transparent until loaded, never empty', () =>
   assert.match(css, /\.player-photo img\.loaded\{opacity:1\}/);
 });
 
-test('version 2.0.16 stamps', () => {
+test('version 2.0.17 stamps', () => {
   const conf = JSON.parse(fs.readFileSync(
     path.join(root, 'src-tauri/tauri.conf.json'), 'utf8').replace(/\r\n/g, '\n'));
-  assert.equal(conf.version, '2.0.16');
+  assert.equal(conf.version, '2.0.17');
 });

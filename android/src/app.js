@@ -1288,7 +1288,7 @@ const state = {
   scoresCap: 60,
   heroScores: {}, // sport -> ESPN score list, feeding the row scores
   rowScoreIndex: {}, // sport -> Map("normA|normB" -> score record), for row scores
-  version: '2.0.16',
+  version: '2.0.17',
   expandedGroups: new Set(), // league names expanded past the 5-row cap
   loaded: { home: false, channels: false, highlights: false, scores: false, iptv: false },
   // Bumped on every successful feed load / favourite toggle; the
@@ -2484,7 +2484,7 @@ setInterval(() => {
   if (state.loaded.channels && !playing) loadChannels(true, true);
   if (state.loaded.highlights && !playing) loadHighlights(true, true);
   if (state.tab === 'scores'
-      && Date.now() - state.scoresLoadedAt >= 180000) loadScores(true);
+      && Date.now() - state.scoresLoadedAt >= 55000) loadScores(true);
   if (state.loaded.iptv && state.tab === 'iptv'
       && (state.iptv.sub === 'list' || state.iptv.sub === 'browse')) {
     loadIptvPlaylists();
@@ -6228,14 +6228,14 @@ function patchRowScores() {
 // a failure just leaves rows unscored (cricket/other rows keep any
 // score the source itself carries).
 let rowScoresInFlight = null; // { src, promise }
-async function ensureRowScores() {
+async function ensureRowScores(force) {
   const src = state.source;
   if (rowScoresInFlight && rowScoresInFlight.src === src) {
     return rowScoresInFlight.promise;
   }
   let fetched = false;
   const run = (async () => {
-    if (!state.heroScores.football) {
+    if (force || !state.heroScores.football) {
       fetched = true;
       try {
         const list = asArray(await invoke('get_espn_scores',
@@ -6244,7 +6244,7 @@ async function ensureRowScores() {
         state.heroScores.football = list;
         state.rowScoreIndex.football = buildScoreIndex(list);
       } catch {
-        if (src === state.source) state.heroScores.football = [];
+        if (src === state.source && !state.heroScores.football) state.heroScores.football = [];
       }
     }
     if (fetched && src === state.source && state.tab === 'home'
@@ -6262,6 +6262,13 @@ async function ensureRowScores() {
   }
 }
 
+// Home live clock/score refresh (2026-12-28): row scores were
+// fetched once, so the minute froze. Refetch ESPN every 60 s
+// while Home is visible and patch rows in place.
+setInterval(() => {
+  if (document.hidden || state.tab !== 'home' || watchMounted()) return;
+  if (state.loaded.home) ensureRowScores(true);
+}, 60000);
 function fmtKickoffTime(ev) {
   const ts = ev.start_timestamp ? ev.start_timestamp * 1000
     : ev.start_time_utc ? Date.parse(ev.start_time_utc) : NaN;
@@ -9850,7 +9857,7 @@ function loadScoreDetail(panel, it, force) {
   const cached = scoreDetailCache.get(key);
   if (cached) paintScoreDetail(panel, it, cached.detail);
   else paintHtmlQuiet(panel, '<p class="score-detail-note">Loading match detail…</p>');
-  const stale = !!force || !cached || Date.now() - cached.at >= 120000;
+  const stale = !!force || !cached || Date.now() - cached.at >= 45000;
   if (!stale || scoreDetailFetching.has(key)) return;
   scoreDetailFetching.add(key);
   // Cold open: core detail (one wave, no H2H) paints first,
@@ -12131,7 +12138,7 @@ async function loadScores(force, entering) {
   checkScoresDayRollover(entering);
   syncScoreControls();
   if (!force && state.scoresData
-      && Date.now() - state.scoresLoadedAt < 180000) {
+      && Date.now() - state.scoresLoadedAt < 55000) {
     if (dirtyRender.scores || renderedKey.scores !== scoresRenderKey()) {
       dirtyRender.scores = false;
       renderQuiet(els.scoreList, renderScores);
@@ -12277,11 +12284,11 @@ async function loadScores(force, entering) {
     if (loadInFlight[flightKey] === run) delete loadInFlight[flightKey];
   }
 }
-// Poll live scores every 45 s while the Scores page is visible
+// Poll live scores every ~55 s while the Scores page is visible
 // (Android parity; the 90 s auto-refresh also revalidates).
 setInterval(() => {
   if (state.tab !== 'scores' || document.hidden || isFullOpen()) return;
-  if (Date.now() - state.scoresLoadedAt >= 180000) loadScores(true);
+  if (Date.now() - state.scoresLoadedAt >= 55000) loadScores(true);
 }, 15000);
 
 // --- IPTV (v0.3.3) ------------------------------------------------------------

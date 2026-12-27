@@ -32,7 +32,7 @@ test('all Sofascore GETs paced + coalesced by URL cache', () => {
 });
 test('volume cuts: no date prefetch, 180s poll, search 3+ chars', () => {
   assert.doesNotMatch(app, /^\s*prefetchScoreDates\(offset\);/m);
-  assert.match(app, /scoresLoadedAt >= 180000/);
+  assert.match(app, /scoresLoadedAt >= 55000/);
   assert.match(app, /if \(q\.length < 3\) return;/);
 });
 

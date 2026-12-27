@@ -309,7 +309,7 @@ pub fn get_espn_scores_cached(
 /// fetches fresh exactly as before; this only dedupes duplicate /
 /// concurrent calls inside the window (page open + poll + date
 /// strip can all ask for the same date at once).
-const MEM_TTL: Duration = Duration::from_secs(40);
+const MEM_TTL: Duration = Duration::from_secs(25);
 
 /// Memory cache key: (cache dir, date, allow_cache). The
 /// allow_cache flag is part of the key so a fresh-only (today)

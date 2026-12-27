@@ -878,7 +878,7 @@ async function mockInvoke(cmd, args) {
       window.__sofaRetryDone = true;
       return Promise.resolve(true);
     case 'app_version':
-      return Promise.resolve('2.0.16');
+      return Promise.resolve('2.0.17');
     case 'resolve_stream':
     case 'resolve_channel': {
       // Fixture: c1's SD server is the known-dead one (403), so
@@ -1117,7 +1117,7 @@ async function mockInvoke(cmd, args) {
       return Promise.reject(new Error('mock: no ?mockStream= given'));
     }
     case 'check_update':
-      return Promise.resolve({ current: '2.0.16', latest: null, available: false, url: null, asset: null, os: 'windows' });
+      return Promise.resolve({ current: '2.0.17', latest: null, available: false, url: null, asset: null, os: 'windows' });
     case 'download_update':
       return Promise.resolve({ version: (args && args.version) || '', name: (args && args.asset && args.asset.name) || '', size: (args && args.asset && args.asset.size) || 0 });
     case 'cancel_update_download':
@@ -1434,7 +1434,7 @@ const state = {
   scoresCap: 60,
   heroScores: {}, // sport -> ESPN score list, feeding the row scores
   rowScoreIndex: {}, // sport -> Map("normA|normB" -> score record), for row scores
-  version: '2.0.16',
+  version: '2.0.17',
   expandedGroups: new Set(), // league names expanded past the 5-row cap
   loaded: { home: false, channels: false, highlights: false, scores: false, iptv: false },
   // Bumped on every successful feed load / favourite toggle; the
@@ -6737,14 +6737,14 @@ function patchRowScores() {
 // a failure just leaves rows unscored (cricket/other rows keep any
 // score the source itself carries).
 let rowScoresInFlight = null; // { src, promise }
-async function ensureRowScores() {
+async function ensureRowScores(force) {
   const src = state.source;
   if (rowScoresInFlight && rowScoresInFlight.src === src) {
     return rowScoresInFlight.promise;
   }
   let fetched = false;
   const run = (async () => {
-    if (!state.heroScores.football) {
+    if (force || !state.heroScores.football) {
       fetched = true;
       try {
         const list = asArray(await invoke('get_espn_scores',
@@ -6753,7 +6753,7 @@ async function ensureRowScores() {
         state.heroScores.football = list;
         state.rowScoreIndex.football = buildScoreIndex(list);
       } catch {
-        if (src === state.source) state.heroScores.football = [];
+        if (src === state.source && !state.heroScores.football) state.heroScores.football = [];
       }
     }
     if (fetched && src === state.source && state.tab === 'home'
@@ -6771,6 +6771,13 @@ async function ensureRowScores() {
   }
 }
 
+// Home live clock/score refresh (2026-12-28): row scores were
+// fetched once, so the minute froze. Refetch ESPN every 60 s
+// while Home is visible and patch rows in place.
+setInterval(() => {
+  if (document.hidden || state.tab !== 'home' || watchMounted()) return;
+  if (state.loaded.home) ensureRowScores(true);
+}, 60000);
 function fmtKickoffTime(ev) {
   const ts = ev.start_timestamp ? ev.start_timestamp * 1000
     : ev.start_time_utc ? Date.parse(ev.start_time_utc) : NaN;
@@ -10413,11 +10420,18 @@ function paintScoreDetail(panel, it, detail) {
     scorers[side].push(esc(ev.player)
       + (detailMinute(ev) ? ' ' + esc(detailMinute(ev)) : ''));
   });
+  // Match page option tabs like team/player pages (Android
+  // round63, PC port 2026-12-28): Details / Lineup / Events /
+  // Statistics, one panel at a time. Selected tab survives the
+  // live repaint.
+  const keepTabEl = panel.querySelector('[data-score-tab].on');
+  const keepTab = keepTabEl ? keepTabEl.getAttribute('data-score-tab') : null;
   let html = '<div class="score-detail-head"><span>Match detail</span>'
     + '<span class="score-detail-src">Sofascore'
     + (MOCK ? ' · demo data' : '') + '</span></div>';
+  let goalsHtml = '';
   if (scorers.home.length || scorers.away.length) {
-    html += '<div class="score-scorers">'
+    goalsHtml += '<section class="score-box"><div class="score-box-head"><h3>Goals</h3></div><div class="score-scorers">'
       + '<div><b>' + esc(it.f.t1) + '</b>'
       + (scorers.home.length
         ? scorers.home.map((s) => '<span>' + s + '</span>').join('')
@@ -10425,10 +10439,11 @@ function paintScoreDetail(panel, it, detail) {
       + '<div class="away"><b>' + esc(it.f.t2) + '</b>'
       + (scorers.away.length
         ? scorers.away.map((s) => '<span>' + s + '</span>').join('')
-        : '<span class="muted">No goals</span>') + '</div></div>';
+        : '<span class="muted">No goals</span>') + '</div></div></section>';
   }
+  let eventsHtml = '';
   if (events.length) {
-    html += '<div class="score-events">' + events.map((ev) => {
+    eventsHtml += '<section class="score-box"><div class="score-box-head"><h3>Events</h3></div><div class="score-events">' + events.map((ev) => {
       const side = detailSide(ev, it);
       const label = detailTypeLabel(ev.type);
       const isSub = String(ev.type || '').toLowerCase().indexOf('sub') === 0;
@@ -10454,14 +10469,16 @@ function paintScoreDetail(panel, it, detail) {
         + (sub.length
           ? '<span class="score-event-sub">' + esc(sub.join(' · ')) + '</span>' : '')
         + score + '</span></div>';
-    }).join('') + '</div>';
+    }).join('') + '</div></section>';
   }
-  if (hasLineups) html += scoreLineupsHtml(lineups, it, events);
+  const lineupsHtml = hasLineups ? scoreLineupsHtml(lineups, it, events) : '';
+  const h2hHtml = scoreH2hHtml(detail && detail.h2h, it);
+  let statsHtml = '';
   const xg = stats.find((st) => /expected goals|^xg$/i.test(String(st.name || '')));
   if (xg) {
     const h = scoreNum(xg.home) || 0; const a = scoreNum(xg.away) || 0;
     const hw = h + a > 0 ? Math.round((h / (h + a)) * 100) : 50;
-    html += '<div class="score-xg-box"><div class="score-lineups-head">'
+    statsHtml += '<div class="score-xg-box"><div class="score-lineups-head">'
       + '<span>Expected goals (xG)</span></div>'
       + '<div class="score-stat"><span class="score-stat-val">'
       + esc(xg.home) + '</span><span class="score-stat-mid">'
@@ -10472,9 +10489,8 @@ function paintScoreDetail(panel, it, detail) {
       + '%"></span></span></span>'
       + '<span class="score-stat-val away">' + esc(xg.away) + '</span></div></div>';
   }
-  html += scoreH2hHtml(detail && detail.h2h, it);
   if (stats.length) {
-    html += '<div class="score-stats">' + stats.map((st) => {
+    statsHtml += '<section class="score-box"><div class="score-box-head"><h3>Statistics</h3></div><div class="score-stats">' + stats.filter((st) => !/expected goals|^xg$/i.test(String(st.name || ''))).map((st) => {
       const h = scoreNum(st.home); const a = scoreNum(st.away);
       const total = (h != null && a != null) ? Math.abs(h) + Math.abs(a) : 0;
       const hw = total > 0 ? Math.round((Math.abs(h) / total) * 100) : 50;
@@ -10486,8 +10502,20 @@ function paintScoreDetail(panel, it, detail) {
         + '<span class="away" style="width:' + (100 - hw) + '%"></span></span></span>'
         + '<span class="score-stat-val away">' + esc(st.away == null || st.away === '' ? '–' : st.away) + '</span>'
         + '</div>';
-    }).join('') + '</div>';
+    }).join('') + '</div></section>';
   }
+  const emptyNote = (text) => '<section class="score-box">'
+    + '<p class="score-detail-note">' + text + '</p></section>';
+  html += scoreTabsHtml([
+    { key: 'details', label: 'Details',
+      html: (goalsHtml + h2hHtml) || emptyNote('No match details available yet.') },
+    { key: 'lineup', label: 'Lineup',
+      html: lineupsHtml || emptyNote('Lineups not available yet.') },
+    { key: 'events', label: 'Events',
+      html: eventsHtml || emptyNote('No events yet.') },
+    { key: 'statistics', label: 'Statistics',
+      html: statsHtml || emptyNote('Statistics not available yet.') },
+  ], keepTab);
   panel.innerHTML = html;
   bindScoreMatchRows(panel);
   bindScoreSubLinks(panel);
@@ -11152,18 +11180,19 @@ function bindScoreMatchRows(root) {
 // Dedicated option tabs (Android v1.1.11 mirror): one page,
 // sticky tab bar, tapping an option swaps only its panel —
 // data already loaded, so the switch is instant, no refetch.
-function scoreTabsHtml(tabs) {
+function scoreTabsHtml(tabs, activeKey) {
   const list = tabs.filter((t) => t && t.html != null);
+  const active = Math.max(0, list.findIndex((t) => t.key === activeKey));
   return '<div class="score-tabs" data-score-tabs>'
     + '<div class="score-tabbar" role="tablist">'
     + list.map((t, i) => '<button type="button" role="tab" '
-      + 'class="score-tab' + (i === 0 ? ' on' : '') + '" '
+      + 'class="score-tab' + (i === active ? ' on' : '') + '" '
       + 'data-score-tab="' + esc(t.key) + '" aria-selected="'
-      + (i === 0) + '">' + esc(t.label) + '</button>').join('')
+      + (i === active) + '">' + esc(t.label) + '</button>').join('')
     + '</div>'
     + list.map((t, i) => '<div class="score-tab-panel" role="tabpanel" '
       + 'data-score-panel="' + esc(t.key) + '"'
-      + (i === 0 ? '' : ' hidden') + '>' + t.html + '</div>').join('')
+      + (i === active ? '' : ' hidden') + '>' + t.html + '</div>').join('')
     + '</div>';
 }
 function bindScoreTabs(root, onOpen) {
@@ -12696,7 +12725,7 @@ function scoreH2hHtml(h2h, it) {
   } else {
     html += '<p class="score-detail-note">Previous meetings not available.</p>';
   }
-  return html + '</div>';
+  return html + '</section>';
 }
 function scoreRow(it, grouped) {
   const f = it.f;
@@ -12864,7 +12893,7 @@ async function loadScores(force, entering) {
   }
   lastScoresOffset = offset;
   if (!force && state.scoresData
-      && Date.now() - state.scoresLoadedAt < 180000) {
+      && Date.now() - state.scoresLoadedAt < 55000) {
     if (dirtyRender.scores || renderedKey.scores !== scoresRenderKey()) {
       dirtyRender.scores = false;
       renderScores();
@@ -13063,11 +13092,12 @@ async function loadScores(force, entering) {
     if (loadInFlight[flightKey] === run) delete loadInFlight[flightKey];
   }
 }
-// Poll live scores every 180 s while the Scores page is visible
-// (2026-12-24 403 reduction; was 90 s, then 45 s).
+// Poll live scores every ~55 s while the Scores page is visible
+// (2026-12-28: 180 s made minute/FT look frozen; live endpoint
+// is one paced request, scheduled rows stay cached).
 setInterval(() => {
   if (state.tab !== 'scores' || document.hidden || isFullOpen()) return;
-  if (Date.now() - state.scoresLoadedAt >= 180000) loadScores(true);
+  if (Date.now() - state.scoresLoadedAt >= 55000) loadScores(true);
 }, 15000);
 
 // --- IPTV (v0.3.3) ------------------------------------------------------------
