@@ -1,4 +1,4 @@
-// v2.0.7: update from unified VertexTV repo, setup + APK.
+// v2.0.8: update from unified VertexTV repo, setup + APK.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -19,8 +19,8 @@ test('updater dialog downloads on windows and android', () => {
   assert.match(js, /installApk\(apkPath\)/);
   assert.match(js, /Allow VertexTV to install apps/);
 });
-test('version 2.0.7', () => {
-  assert.match(read('src-tauri/tauri.conf.json'), /"version": "2.0.7"/);
+test('version 2.0.8', () => {
+  assert.match(read('src-tauri/tauri.conf.json'), /"version": "2.0.8"/);
 });
 test('android native installer bridge + permission', () => {
   const kt = read('src-tauri/gen/android/app/src/main/java/tv/vertex/desktop/MainActivity.kt');

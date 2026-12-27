@@ -221,7 +221,7 @@ test('DASH buffer presets: smooth cushion delay 16, top buffer 50 (round29)', as
       liveCatchup: { enabled: false },
       abr: {
         initialBitrate: { video: 400, audio: 128 },
-        maxBitrate: { video: 4200, audio: -1 },
+        maxBitrate: { video: 2500, audio: -1 },
         throughput: { bandwidthSafetyFactor: 0.6 },
         rules: { insufficientBufferRule: { active: true, parameters: { throughputSafetyFactor: 0.5 } } },
         autoSwitchBitrate: { video: true, audio: true },

@@ -1639,7 +1639,7 @@
       // in seconds — and leave the in-flight fragment alone (see the
       // header: restarting the loader aborts it). The retry gets its
       // chance instead of being discarded by a seek.
-      const dropped = P._dropOneLevel() || P._capAutoOneLevel();
+      const dropped = P._dropOneLevel() || P._capAutoOneLevel() || P._dropDashCap();
       if (!dropped) P._toast('Buffering…');
       P._armStallTimer(10000);
     } else if (P._watchTrips === 2) {
@@ -1663,6 +1663,7 @@
       }
       // 20 s rung: kick the loader in place (startLoad, no seek,
       // no catch-up) before any server switch at 30 s.
+      P._dropDashCap();
       P._resyncLive();
       try { const pr = els.video.play(); if (pr && pr.catch) pr.catch(() => {}); } catch (_) {}
       P._toast('Buffering…');
@@ -1676,6 +1677,17 @@
       P._watchTrips = 0;
       P._escalateRecovery();
     }
+  };
+
+  P._dashCapKbps = 2500;
+  P._dropDashCap = function () {
+    if (!P.dash || P.qualityPick != null) return false;
+    const next = P._dashCapKbps > 1500 ? 1500 : (P._dashCapKbps > 800 ? 800 : 0);
+    if (!next) return false;
+    P._dashCapKbps = next;
+    try { P.dash.updateSettings({ streaming: { abr: { maxBitrate: { video: next } } } }); } catch (_) { return false; }
+    P._toast('Dropped quality \u2014 connection is slow');
+    return true;
   };
 
   // Auto mode (qualityPick == null) has no locked level for
@@ -2198,14 +2210,14 @@
             liveCatchup: { enabled: false }, // 1x lock: no catch-up speed-up
             abr: {
               initialBitrate: { video: Math.min(P._dashInitialVideoKbps(), 400), audio: 128 },
-              // Auto cap 4200 kbps + safety factors (2026-12-27 live
+              // Auto cap 2500 kbps + safety factors (2026-12-27 live
               // test, PlayZ cricket): these DASH ladders top out at
               // 8.2 Mbps for 720p; segment TTFB from Sylhet is
               // ~1-2 s, so the top rung's 2 MB segments land slower
               // than realtime and the buffer never builds (Tapmad
               // HLS, lower rung + conservative ABR, played fine).
               // Manual quality pick / non-Auto pref lifts the cap.
-              maxBitrate: { video: (P.qualityPref === 'auto' && P.qualityPick == null) ? 4200 : -1, audio: -1 },
+              maxBitrate: { video: (P.qualityPref === 'auto' && P.qualityPick == null) ? 2500 : -1, audio: -1 },
               throughput: { bandwidthSafetyFactor: 0.6 },
               rules: { insufficientBufferRule: { active: true, parameters: { throughputSafetyFactor: 0.5 } } },
               autoSwitchBitrate: { video: true, audio: true },
@@ -2458,7 +2470,7 @@
   P._setQualityAuto = function () {
     if (P.dash) {
       P._dashSetAuto(true);
-      try { P.dash.updateSettings({ streaming: { abr: { maxBitrate: { video: 4200 } } } }); } catch (_) {}
+      try { P.dash.updateSettings({ streaming: { abr: { maxBitrate: { video: 2500 } } } }); } catch (_) {}
     }
     else if (P.hls) P.hls.currentLevel = -1;
     P.qualityPick = null;

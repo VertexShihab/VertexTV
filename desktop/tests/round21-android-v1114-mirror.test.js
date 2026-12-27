@@ -1,4 +1,4 @@
-// Round 21 (Android v1.1.14 mirror, PC v2.0.7, local only):
+// Round 21 (Android v1.1.14 mirror, PC v2.0.8, local only):
 // trending/tab scroll drag-lock, fast first frame, muted notice
 // kept, player click chrome unchanged, competition dropdown,
 // list only (no Calendar), resume instant, Sofascore pacing +
@@ -20,12 +20,12 @@ const main = read('src-tauri/src/main.rs');
 const conf = JSON.parse(read('src-tauri/tauri.conf.json'));
 const cargo = read('src-tauri/Cargo.toml');
 
-test('version 2.0.7 in every stamp', () => {
-  assert.equal(conf.version, '2.0.7');
-  assert.match(cargo, /version = "2.0.7"/);
-  assert.match(app, /version: '2.0.7'/);
-  assert.match(html, /id="sideVersion">2.0.7</);
-  assert.match(html, /id="aboutVersion">2.0.7</);
+test('version 2.0.8 in every stamp', () => {
+  assert.equal(conf.version, '2.0.8');
+  assert.match(cargo, /version = "2.0.8"/);
+  assert.match(app, /version: '2.0.8'/);
+  assert.match(html, /id="sideVersion">2.0.8</);
+  assert.match(html, /id="aboutVersion">2.0.8</);
 });
 
 test('five sources only, PlayZ default, no Durbar/Vertex revived', () => {

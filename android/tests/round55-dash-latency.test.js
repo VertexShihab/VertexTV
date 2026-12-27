@@ -1,7 +1,7 @@
-// v2.0.7: DASH segment latency fix (PlayZ cricket live test).
+// v2.0.8: DASH segment latency fix (PlayZ cricket live test).
 // Failing servers were DASH 2s segments with ~1-2s TTFB; Tapmad
 // HLS played fine. Proxy prefetches next segments, DASH Auto ABR
-// caps at 4200 kbps with safety factors, manual pick lifts cap.
+// caps at 2500 kbps with safety factors, manual pick lifts cap.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -16,10 +16,10 @@ test('proxy prefetches next segments', () => {
 });
 test('dash auto ABR capped with safety factors, manual lifts', () => {
   const js = read('src/player.js');
-  assert.match(js, /maxBitrate: \{ video: \(P\.qualityPref === 'auto' && P\.qualityPick == null\) \? 4200 : -1/);
+  assert.match(js, /maxBitrate: \{ video: \(P\.qualityPref === 'auto' && P\.qualityPick == null\) \? 2500 : -1/);
   assert.match(js, /bandwidthSafetyFactor: 0\.6/);
   assert.match(js, /throughputSafetyFactor: 0\.5/);
 });
-test('version 2.0.7', () => {
-  assert.match(read('src-tauri/tauri.conf.json'), /"version": "2\.0\.7"/);
+test('version 2.0.8', () => {
+  assert.match(read('src-tauri/tauri.conf.json'), /"version": "2\.0\.8"/);
 });
