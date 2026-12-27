@@ -33,13 +33,31 @@
 //! * the download URL must be a release asset of this repo and
 //!   the filename is kept inside the updates dir.
 //!
-//! No auth, no secrets — the public releases API. A bad tag or a
-//! network failure never counts as an update: the check fails
-//! closed with a friendly error and the user is not nagged.
+//! No auth, no secrets. A bad tag or a network failure never
+//! counts as an update: the check fails closed with a friendly
+//! error and the user is not nagged.
 //!
-//! The check goes through the shared `ApiClient` (`client()`, so
-//! the user's proxy settings apply) with a per-request 10 s
-//! timeout. The download deliberately does NOT use that client:
+//! Rate-limit root fix (AniFam round 50, ported 2026-12-27):
+//! VertexTV used to ask ONLY the unauthenticated REST API
+//! (`api.github.com/.../releases/latest`, 60 requests/hour per
+//! public IP) on every launch, with no cache — frequent restarts
+//! and shared NAT/CGNAT addresses exhausted the quota and GitHub
+//! answered 403 "rate limit", while AniFam/YouTube (redirect-first
+//! + 6 h frontend cache) kept working on the same network. The
+//! check now asks the rate-limit-free web endpoint first —
+//! `github.com/<repo>/releases/latest` answers 302 with the
+//! latest tag in `Location` — and spends an API call only to
+//! enrich a genuinely newer release (exact asset size/digest) or
+//! when the web endpoint itself fails. Enrichment failing (rate
+//! limit included) never fails the check: the well-known asset
+//! URL is constructed from the tag and the download verifies
+//! against Content-Length instead of the API size/digest.
+//!
+//! The API leg goes through the shared `ApiClient` (`client()`,
+//! so the user's proxy settings apply); the redirect leg needs a
+//! no-redirect client (the `Location` header is the answer), so
+//! it is built per check with the same proxy settings applied.
+//! Both legs use a per-request 10 s timeout (5 s for enrichment). The download deliberately does NOT use that client:
 //! it carries a 30 s total timeout that would kill a slow
 //! installer download. It uses the loopback-proxy upstream client
 //! (`state.proxy.client()`, the same client the highlight
@@ -61,18 +79,28 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 pub const RELEASES_LATEST_URL: &str =
     "https://api.github.com/repos/VertexShihab/VertexTV/releases/latest";
 
-/// Fallback destination when a release payload carries no usable
-/// `html_url` — still a github.com URL, so `open_external` allows it.
-pub const RELEASES_PAGE_URL: &str =
-    "https://github.com/VertexShihab/VertexTV/releases/latest";
+/// The web "latest release" page: GETting it without following
+/// the redirect returns `302 Location: .../releases/tag/vX.Y.Z`
+/// for the newest non-prerelease, non-draft release — the same
+/// release the REST API returns, but with no API rate limit.
+/// Also the fallback destination when a release payload carries
+/// no usable `html_url`.
+pub const RELEASES_PAGE_URL: &str = "https://github.com/VertexShihab/VertexTV/releases/latest";
+
+/// Pause before the one retry of the redirect endpoint on a
+/// transient failure (AniFam round 50).
+pub const UPDATE_RETRY_DELAY: Duration = Duration::from_millis(800);
+
+/// API enrichment (asset size/digest) is best-effort and must not
+/// delay the update dialog when the API is slow or rate-limited.
+pub const UPDATE_ENRICH_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The check must never stall the app: 10 s, then it fails quietly.
 pub const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Only release assets of this repo may be downloaded as an update
 /// (AniFam's URL allowlist, adapted to this repo).
-pub const DOWNLOAD_URL_PREFIX: &str =
-    "https://github.com/VertexShihab/VertexTV/releases/download/";
+pub const DOWNLOAD_URL_PREFIX: &str = "https://github.com/VertexShihab/VertexTV/releases/download/";
 
 /// Event emitted while `download_update` runs. Payload is
 /// [`UpdateProgress`]; the frontend listens with
@@ -292,7 +320,11 @@ pub fn apk_asset_name(version: &str) -> String {
 
 /// Exact update asset this platform installs.
 pub fn expected_asset_name(version: &str, android: bool) -> String {
-    if android { apk_asset_name(version) } else { setup_asset_name(version) }
+    if android {
+        apk_asset_name(version)
+    } else {
+        setup_asset_name(version)
+    }
 }
 
 /// Parse the API's asset `digest` (`"sha256:<hex>"`) into the bare
@@ -314,7 +346,11 @@ pub fn parse_sha256_digest(digest: Option<&str>) -> Option<String> {
 /// the "View release" fallback, never a guessed asset). The
 /// download URL must be a release asset of this repo and the size
 /// must be sane, or the asset is not offered at all.
-pub fn pick_update_asset(json: &serde_json::Value, version: &str, android: bool) -> Option<UpdateAsset> {
+pub fn pick_update_asset(
+    json: &serde_json::Value,
+    version: &str,
+    android: bool,
+) -> Option<UpdateAsset> {
     let wanted = expected_asset_name(version, android);
     let assets = json.get("assets")?.as_array()?;
     assets.iter().find_map(|asset| {
@@ -323,20 +359,30 @@ pub fn pick_update_asset(json: &serde_json::Value, version: &str, android: bool)
         }
         let download_url = asset.get("browser_download_url")?.as_str()?;
         let size = asset.get("size")?.as_u64()?;
+        if size == 0 {
+            // An API asset with no size is not offered; size 0 is
+            // reserved for the redirect-only constructed asset
+            // (unknown size, verified by Content-Length).
+            return None;
+        }
         let candidate = UpdateAsset {
             name: wanted.clone(),
             size,
             download_url: download_url.to_string(),
             sha256: parse_sha256_digest(asset.get("digest").and_then(|d| d.as_str())),
         };
-        validate_asset_for(&candidate, version, android).ok().map(|()| candidate)
+        validate_asset_for(&candidate, version, android)
+            .ok()
+            .map(|()| candidate)
     })
 }
 
 /// Re-validate an asset handed back by the frontend before any
 /// download: exact installer name for the version, this repo's
-/// release-download URL ending in that name, a sane non-zero
-/// size, and a well-formed digest when present.
+/// release-download URL ending in that name, a sane size
+/// (0 = unknown, redirect-only path; the download then verifies
+/// against Content-Length and the sanity cap), and a
+/// well-formed digest when present.
 pub fn validate_asset(asset: &UpdateAsset, version: &str) -> Result<(), String> {
     validate_asset_for(asset, version, cfg!(target_os = "android"))
 }
@@ -350,7 +396,7 @@ pub fn validate_asset_for(asset: &UpdateAsset, version: &str, android: bool) -> 
     {
         return Err("unexpected download url".to_string());
     }
-    if asset.size == 0 || asset.size > MAX_INSTALLER_BYTES {
+    if asset.size > MAX_INSTALLER_BYTES {
         return Err("unexpected installer size".to_string());
     }
     if let Some(sha) = &asset.sha256 {
@@ -361,48 +407,320 @@ pub fn validate_asset_for(asset: &UpdateAsset, version: &str, android: bool) -> 
     Ok(())
 }
 
-/// Ask the public GitHub releases API for the latest release and
-/// compare it with the running version. A transport failure, a
-/// non-2xx status, or an unexpected payload is a friendly
-/// `Err(String)`, never a panic and never an update.
-#[tauri::command]
-pub async fn check_update(state: State<'_, crate::AppState>) -> Result<UpdateInfo, String> {
-    let current = crate::APP_VERSION;
-    let resp = state
-        .api
-        .client()
+/// Extract the tag from a `releases/latest` redirect `Location`
+/// header, e.g.
+/// `https://github.com/VertexShihab/VertexTV/releases/tag/v2.0.5`.
+/// Relative locations and percent-escaped tags are handled;
+/// anything that does not end in `/releases/tag/<semver-ish>`
+/// is rejected (AniFam round 50).
+pub fn tag_from_location(location: &str) -> Option<String> {
+    let path = location.trim().split(['?', '#']).next()?;
+    let tag = path.rsplit("/releases/tag/").next()?;
+    if tag == path || tag.is_empty() || tag.contains('/') {
+        return None;
+    }
+    let tag = percent_decode(tag);
+    SemVer::parse(&tag)?;
+    Some(tag)
+}
+
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(n) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(n);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Build the `UpdateInfo` for a tag learned from the redirect
+/// endpoint, with no API call: the asset URL is the well-known
+/// release-download URL for this platform's exact asset name,
+/// size 0 (unknown — the download verifies Content-Length) and
+/// no digest. Only used when API enrichment is unavailable.
+pub fn update_info_for_tag(current: &str, tag: &str) -> Option<UpdateInfo> {
+    let latest = tag
+        .strip_prefix('v')
+        .or_else(|| tag.strip_prefix('V'))
+        .unwrap_or(tag)
+        .trim()
+        .to_string();
+    SemVer::parse(&latest)?;
+    let name = expected_asset_name(&latest, cfg!(target_os = "android"));
+    Some(UpdateInfo {
+        current: current.to_string(),
+        available: is_newer(current, &latest),
+        url: Some(format!(
+            "https://github.com/VertexShihab/VertexTV/releases/tag/{tag}"
+        )),
+        asset: Some(UpdateAsset {
+            download_url: format!("{DOWNLOAD_URL_PREFIX}{tag}/{name}"),
+            name,
+            size: 0,
+            sha256: None,
+        }),
+        latest: Some(latest),
+        os: std::env::consts::OS.to_string(),
+    })
+}
+
+/// Why a check leg failed, classified so retry/fallback/reporting
+/// can tell a rate limit from a dead connection (AniFam round 50).
+struct CheckError {
+    kind: &'static str,
+    message: String,
+}
+
+fn check_err(kind: &'static str, message: impl Into<String>) -> CheckError {
+    CheckError {
+        kind,
+        message: message.into(),
+    }
+}
+
+fn classify_status(resp: &reqwest::Response) -> CheckError {
+    let code = resp.status().as_u16();
+    match code {
+        403 | 429 => {
+            // Say when the quota resets when GitHub tells us
+            // (Retry-After, else x-ratelimit-reset).
+            let header_u64 = |name: &str| {
+                resp.headers()
+                    .get(name)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.trim().parse::<u64>().ok())
+            };
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let wait = header_u64("retry-after")
+                .or_else(|| header_u64("x-ratelimit-reset").map(|reset| reset.saturating_sub(now)))
+                .filter(|w| *w > 0);
+            let message = match wait {
+                Some(secs) => format!(
+                    "GitHub is rate-limiting update checks from your network — try again in about {} minute{}.",
+                    (secs + 59) / 60,
+                    if secs <= 60 { "" } else { "s" }
+                ),
+                None => {
+                    "GitHub is rate-limiting update checks from your network — try again later."
+                        .to_string()
+                }
+            };
+            check_err("rate_limited", message)
+        }
+        404 => check_err("not_found", "No VertexTV releases found on GitHub yet."),
+        500..=599 => check_err(
+            "server",
+            format!("GitHub is having problems right now (HTTP {code}). Please try again later."),
+        ),
+        _ => check_err(
+            "http",
+            format!("Update check failed (GitHub returned HTTP {code})."),
+        ),
+    }
+}
+
+fn classify_transport(e: &reqwest::Error) -> CheckError {
+    if e.is_timeout() {
+        check_err(
+            "offline",
+            "Update check timed out — check your connection and try again.",
+        )
+    } else if e.is_connect() {
+        check_err(
+            "offline",
+            "Could not reach GitHub — check your connection and try again.",
+        )
+    } else {
+        check_err("offline", "Could not check for updates — are you online?")
+    }
+}
+
+/// When both legs fail, report the most informative error: a rate
+/// limit or server error proves the network works, so it
+/// outranks an "offline" from the other leg.
+fn prefer_check_error(a: CheckError, b: CheckError) -> CheckError {
+    fn rank(kind: &str) -> u8 {
+        match kind {
+            "rate_limited" => 5,
+            "server" => 4,
+            "not_found" => 3,
+            "http" => 2,
+            "bad_payload" => 1,
+            _ => 0,
+        }
+    }
+    if rank(b.kind) > rank(a.kind) {
+        b
+    } else {
+        a
+    }
+}
+
+/// Primary check: the rate-limit-free redirect endpoint. The
+/// client must NOT follow redirects — `Location` is the answer.
+async fn check_via_page(client: &reqwest::Client, current: &str) -> Result<UpdateInfo, CheckError> {
+    let resp = client
+        .get(RELEASES_PAGE_URL)
+        .header(
+            reqwest::header::USER_AGENT,
+            concat!("VertexTV/", env!("CARGO_PKG_VERSION")),
+        )
+        .timeout(UPDATE_CHECK_TIMEOUT)
+        .send()
+        .await
+        .map_err(|e| classify_transport(&e))?;
+    let status = resp.status();
+    if status.is_redirection() {
+        let location = resp
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        return tag_from_location(location)
+            .and_then(|tag| update_info_for_tag(current, &tag))
+            .ok_or_else(|| {
+                check_err(
+                    "bad_payload",
+                    "Update check failed: unexpected reply from GitHub.",
+                )
+            });
+    }
+    if status.is_success() {
+        // 200 instead of a redirect: endpoint changed shape (or a
+        // proxy served a page). Not an update.
+        return Err(check_err(
+            "bad_payload",
+            "Update check failed: unexpected reply from GitHub.",
+        ));
+    }
+    Err(classify_status(&resp))
+}
+
+/// Fallback / enrichment check: the REST API (rate-limited, but
+/// carries the asset list, exact size and SHA-256 digest).
+async fn check_via_api(
+    client: &reqwest::Client,
+    current: &str,
+    timeout: Duration,
+) -> Result<UpdateInfo, CheckError> {
+    let resp = client
         .get(RELEASES_LATEST_URL)
         .header(
             reqwest::header::USER_AGENT,
             concat!("VertexTV/", env!("CARGO_PKG_VERSION")),
         )
         .header(reqwest::header::ACCEPT, "application/vnd.github+json")
-        .timeout(UPDATE_CHECK_TIMEOUT)
+        .header("x-github-api-version", "2022-11-28")
+        .timeout(timeout)
         .send()
         .await
-        .map_err(|e| {
-            if e.is_timeout() {
-                "Update check timed out — check your connection and try again.".to_string()
-            } else if e.is_connect() {
-                "Could not reach GitHub — check your connection and try again.".to_string()
-            } else {
-                "Could not check for updates — are you online?".to_string()
-            }
-        })?;
-    let status = resp.status();
-    if !status.is_success() {
-        return Err(match status.as_u16() {
-            403 | 429 => "GitHub rate limit reached — try again in a little while.".to_string(),
-            404 => "No VertexTV releases found on GitHub yet.".to_string(),
-            code => format!("Update check failed (GitHub returned HTTP {code})."),
-        });
+        .map_err(|e| classify_transport(&e))?;
+    if !resp.status().is_success() {
+        return Err(classify_status(&resp));
     }
-    let json: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|_| "Update check failed: unexpected reply from GitHub.".to_string())?;
-    update_info_from_release(current, &json)
-        .ok_or_else(|| "Update check failed: unexpected reply from GitHub.".to_string())
+    let json: serde_json::Value = resp.json().await.map_err(|_| {
+        check_err(
+            "bad_payload",
+            "Update check failed: unexpected reply from GitHub.",
+        )
+    })?;
+    update_info_from_release(current, &json).ok_or_else(|| {
+        check_err(
+            "bad_payload",
+            "Update check failed: unexpected reply from GitHub.",
+        )
+    })
+}
+
+/// Ask GitHub for the latest release and compare it with the
+/// running version, redirect-first so the unauthenticated API
+/// quota (60/hour/IP) is not spent on every launch:
+///
+/// 1. `github.com/.../releases/latest` 302 — no quota. Up to
+///    date (or ahead): done, zero API calls. One retry on a
+///    transient failure (transport drop / GitHub 5xx).
+/// 2. A newer release exists: one best-effort API call enriches
+///    it with the exact asset size/digest. Enrichment failing
+///    (rate limit included) never fails the check — the
+///    constructed asset URL still downloads.
+/// 3. Redirect leg failed: the API is the fallback; both
+///    failing reports the most informative error.
+///
+/// A transport failure, a non-2xx status, or an unexpected
+/// payload is a friendly `Err(String)`, never a panic and never
+/// an update.
+#[tauri::command]
+pub async fn check_update(state: State<'_, crate::AppState>) -> Result<UpdateInfo, String> {
+    let current = crate::APP_VERSION;
+    let api_client = state.api.client();
+    // No-redirect client for the page leg, same proxy settings.
+    let page_client = crate::net::load_proxy_settings(&state.cache_dir);
+    let page_client = crate::net::apply_proxy_settings(
+        reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .pool_max_idle_per_host(0),
+        page_client.as_ref(),
+    )
+    .and_then(|b| {
+        b.build()
+            .map_err(|_| "could not build the HTTP client".to_string())
+    });
+    let page_result = match page_client {
+        Ok(client) => match check_via_page(&client, current).await {
+            Err(e) if e.kind == "offline" || e.kind == "server" => {
+                tokio::time::sleep(UPDATE_RETRY_DELAY).await;
+                match check_via_page(&client, current).await {
+                    Ok(info) => Ok(info),
+                    Err(retry_err) => Err(prefer_check_error(e, retry_err)),
+                }
+            }
+            other => other,
+        },
+        Err(e) => Err(check_err("http", e)),
+    };
+    match page_result {
+        Ok(info) => {
+            if !info.available {
+                return Ok(info);
+            }
+            match check_via_api(&api_client, current, UPDATE_ENRICH_TIMEOUT).await {
+                Ok(mut enriched)
+                    if enriched.latest == info.latest
+                        || enriched
+                            .latest
+                            .as_deref()
+                            .is_some_and(|l| is_newer(info.latest.as_deref().unwrap_or(""), l)) =>
+                {
+                    if enriched.asset.is_none() {
+                        // Asset not uploaded yet (or renamed): keep
+                        // the well-known URL; the download reports
+                        // a clear HTTP error if it truly is missing.
+                        enriched.asset = info.asset;
+                    }
+                    Ok(enriched)
+                }
+                // Enrichment failed (rate limit included) or
+                // disagreed: the redirect answer stands.
+                _ => Ok(info),
+            }
+        }
+        Err(page_err) => match check_via_api(&api_client, current, UPDATE_CHECK_TIMEOUT).await {
+            Ok(info) => Ok(info),
+            Err(api_err) => Err(prefer_check_error(page_err, api_err).message),
+        },
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -554,7 +872,7 @@ async fn download_asset_with_client<F: FnMut(u64, u64)>(
     expected_sha256: Option<&str>,
     cancel: &AtomicBool,
     mut on_progress: F,
-) -> Result<PathBuf, DownloadError> {
+) -> Result<(PathBuf, u64), DownloadError> {
     if cancel.load(AtomicOrdering::Relaxed) {
         return Err(DownloadError::Cancelled);
     }
@@ -572,8 +890,36 @@ async fn download_asset_with_client<F: FnMut(u64, u64)>(
             resp.status().as_u16()
         )));
     }
+    // Redirect-only path: size unknown (0). Content-Length is
+    // then the expected size (AniFam round 50); without one, the
+    // sanity cap bounds the stream and a non-empty body that
+    // reaches clean EOF is accepted (digest still checked when
+    // the API provided one).
+    let content_length = resp.content_length().filter(|n| *n > 0);
+    if let Some(len) = content_length {
+        if len > MAX_INSTALLER_BYTES || (expected_size > 0 && len != expected_size) {
+            return Err(DownloadError::Failed(
+                "The downloaded installer did not match the expected size and was deleted. Try again."
+                    .to_string(),
+            ));
+        }
+    }
+    let expected_size = if expected_size > 0 {
+        expected_size
+    } else {
+        content_length.unwrap_or(0)
+    };
+    let stream_total = if expected_size > 0 {
+        expected_size
+    } else {
+        MAX_INSTALLER_BYTES
+    };
     let part = part_path(dest);
-    let outcome = stream_to_part(&mut resp, &part, expected_size, cancel, &mut on_progress).await;
+    // Progress total is the real size when known, else 0
+    // (unknown) — never the sanity cap.
+    let progress_total = if expected_size > 0 { expected_size } else { 0 };
+    let mut report = |done: u64, _total: u64| on_progress(done, progress_total);
+    let outcome = stream_to_part(&mut resp, &part, stream_total, cancel, &mut report).await;
     match outcome {
         Ok((done, sha256_hex)) => {
             // A cancel that landed after the last byte still wins:
@@ -582,7 +928,18 @@ async fn download_asset_with_client<F: FnMut(u64, u64)>(
                 let _ = tokio::fs::remove_file(&part).await;
                 return Err(DownloadError::Cancelled);
             }
-            if let Err(e) = verify_downloaded(done, expected_size, &sha256_hex, expected_sha256) {
+            let verify_size = if expected_size > 0 {
+                expected_size
+            } else {
+                done
+            };
+            if done == 0 {
+                let _ = tokio::fs::remove_file(&part).await;
+                return Err(DownloadError::Failed(
+                    "The download was empty. Please try again.".to_string(),
+                ));
+            }
+            if let Err(e) = verify_downloaded(done, verify_size, &sha256_hex, expected_sha256) {
                 let _ = tokio::fs::remove_file(&part).await;
                 return Err(e);
             }
@@ -591,7 +948,7 @@ async fn download_asset_with_client<F: FnMut(u64, u64)>(
                     "Could not save the downloaded installer. Try again.".to_string(),
                 )
             })?;
-            Ok(dest.to_path_buf())
+            Ok((dest.to_path_buf(), done))
         }
         Err(e) => {
             let _ = tokio::fs::remove_file(&part).await;
@@ -736,7 +1093,7 @@ pub async fn download_update(
     let dest = dir.join(file);
     let client = state.proxy.client();
     let app_emit = app.clone();
-    let path = download_asset_with_client(
+    let (path, downloaded_size) = download_asset_with_client(
         &client,
         &asset.download_url,
         &dest,
@@ -757,13 +1114,15 @@ pub async fn download_update(
     .map_err(|e| e.to_string())?;
     *upd.ready.lock().unwrap() = Some(ReadyUpdate {
         path,
-        size: asset.size,
+        // Actual verified size (asset.size is 0/unknown on the
+        // redirect-only path); install re-verifies against this.
+        size: downloaded_size,
         sha256: asset.sha256.clone(),
     });
     Ok(DownloadedUpdate {
         version,
         name: asset.name,
-        size: asset.size,
+        size: downloaded_size,
     })
 }
 
@@ -954,11 +1313,11 @@ mod tests {
         let mut json = fake_release_json();
         json["assets"][1]["browser_download_url"] =
             serde_json::json!("https://example.invalid/VertexTV_0.5.0_x64-setup.exe");
-        assert_eq!(pick_installer_asset(&json, "0.5.0"), None);
+        assert_eq!(pick_update_asset(&json, "0.5.0", false), None);
 
         let mut json = fake_release_json();
         json["assets"][1]["size"] = serde_json::json!(0);
-        assert_eq!(pick_installer_asset(&json, "0.5.0"), None);
+        assert_eq!(pick_update_asset(&json, "0.5.0", false), None);
     }
 
     #[test]
@@ -1000,15 +1359,49 @@ mod tests {
         let mut bad = good.clone();
         bad.name = "../VertexTV_0.5.0_x64-setup.exe".to_string();
         assert!(validate_asset(&bad, "0.5.0").is_err());
-        let mut bad = good.clone();
-        bad.size = 0;
-        assert!(validate_asset(&bad, "0.5.0").is_err());
+        // Size 0 = unknown (redirect-only path): allowed, the
+        // download verifies Content-Length + the sanity cap.
+        let mut unknown = good.clone();
+        unknown.size = 0;
+        unknown.sha256 = None;
+        assert!(validate_asset(&unknown, "0.5.0").is_ok());
         let mut bad = good.clone();
         bad.size = MAX_INSTALLER_BYTES + 1;
         assert!(validate_asset(&bad, "0.5.0").is_err());
         let mut bad = good;
         bad.sha256 = Some("not-hex".to_string());
         assert!(validate_asset(&bad, "0.5.0").is_err());
+    }
+
+    #[test]
+    fn redirect_tag_parsing_and_constructed_asset() {
+        assert_eq!(
+            tag_from_location("https://github.com/VertexShihab/VertexTV/releases/tag/v2.0.6")
+                .as_deref(),
+            Some("v2.0.6")
+        );
+        assert_eq!(tag_from_location("https://github.com/login"), None);
+        assert_eq!(
+            tag_from_location(
+                "https://github.com/VertexShihab/VertexTV/releases/tag/not-a-version"
+            ),
+            None
+        );
+        // Rate-limited enrichment path: constructed asset, size
+        // unknown, exact platform name + repo download URL.
+        let info = update_info_for_tag("2.0.5", "v2.0.6").expect("info");
+        assert!(info.available);
+        assert_eq!(info.latest.as_deref(), Some("2.0.6"));
+        let asset = info.asset.expect("constructed asset");
+        assert_eq!(asset.size, 0);
+        assert_eq!(asset.sha256, None);
+        assert!(asset
+            .download_url
+            .starts_with("https://github.com/VertexShihab/VertexTV/releases/download/v2.0.6/"));
+        assert!(asset.download_url.ends_with(&asset.name));
+        assert!(validate_asset(&asset, "2.0.6").is_ok());
+        // Up to date via redirect: not available, no API needed.
+        assert!(!update_info_for_tag("2.0.6", "v2.0.6").unwrap().available);
     }
 
     #[test]
@@ -1154,7 +1547,7 @@ mod tests {
         )
         .await
         .expect("download");
-        assert_eq!(out, dest);
+        assert_eq!(out, (dest.clone(), 600_000));
         assert_eq!(std::fs::read(&dest).expect("file").len(), 600_000);
         assert!(part_leftovers(&dest).is_empty(), "no .part left behind");
         assert_eq!(progress.last(), Some(&(600_000, 600_000)));

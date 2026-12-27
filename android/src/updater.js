@@ -1,8 +1,11 @@
 /* VertexTV in-app update: check, download, verify, install.
  *
- * Ported from AniFam's updater (round 27 protections): the Rust
- * `check_update` command asks the public GitHub releases API for
- * the latest VertexShihab/VertexTV release and resolves
+ * Ported from AniFam's updater (round 27 protections + round 50
+ * rate-limit fix): the Rust `check_update` command asks the
+ * rate-limit-free github.com releases/latest redirect first
+ * (the unauthenticated API is only enrichment/fallback — it
+ * allows 60 requests/hour per IP and VertexTV used to spend it
+ * on every launch), resolves
  * this platform's asset (NSIS setup / Android APK); `download_update` streams it in the
  * background (async in Rust, so this dialog and the window stay
  * responsive), emitting `update:progress` events, and resolves
@@ -46,6 +49,14 @@
   'use strict';
 
   var SNOOZE_KEY = 'vertextv.updateSnoozedVersion';
+  // AniFam round 50 cache: auto-check at most every 6 hours,
+  // failures back off (1 h doubling to 12 h). Manual checks
+  // always run fresh. Restarting no longer fires a GitHub
+  // request every launch.
+  var CACHE_KEY = 'vertextv.updateCheck.v1';
+  var CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+  var FAIL_BACKOFF_MS = 60 * 60 * 1000;
+  var FAIL_BACKOFF_MAX_MS = 12 * 60 * 60 * 1000;
   var AUTO_DELAY_MS = 4000;
   var PROGRESS_EVENT = 'update:progress';
 
@@ -82,6 +93,45 @@
     try { localStorage.setItem(SNOOZE_KEY, version || ''); } catch (e) { /* ignore */ }
   }
 
+  function readCache() {
+    try {
+      var raw = localStorage.getItem(CACHE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  }
+
+  function writeCache(patch) {
+    try {
+      var next = readCache() || {};
+      Object.keys(patch).forEach(function (k) { next[k] = patch[k]; });
+      localStorage.setItem(CACHE_KEY, JSON.stringify(next));
+    } catch (e) { /* checks simply run uncached */ }
+  }
+
+  function recordSuccess(info) {
+    writeCache({ at: Date.now(), failCount: 0, nextAutoAt: 0, result: info });
+  }
+
+  function recordFailure() {
+    var prev = readCache() || {};
+    var failCount = (prev.failCount || 0) + 1;
+    var backoff = Math.min(FAIL_BACKOFF_MS * Math.pow(2, failCount - 1), FAIL_BACKOFF_MAX_MS);
+    writeCache({ failCount: failCount, nextAutoAt: Date.now() + backoff });
+  }
+
+  // Fresh cached result for the auto-check, or null. Trusted
+  // only for the build it was checked from (sidebar version):
+  // after updating, an old "update available" must not reappear.
+  function freshCachedResult() {
+    var cache = readCache();
+    if (!cache || !cache.result) return null;
+    if (Date.now() - (cache.at || 0) >= CACHE_TTL_MS) return null;
+    var el = document.getElementById('sideVersion');
+    var current = el ? String(el.textContent || '').trim() : '';
+    if (current && cache.result.current !== current) return null;
+    return cache.result;
+  }
+
   // Rust Err(String) rejects with the string itself, not an Error.
   function errText(err) {
     if (err && err.message === 'no-backend') {
@@ -108,7 +158,7 @@
   // on Windows, APK on Android (AniFam dialog, both platforms).
   function canDownload(info) {
     return !!(info && (info.os === 'windows' || info.os === 'android') && info.asset &&
-      info.asset.name && info.asset.downloadUrl && info.asset.size > 0);
+      info.asset.name && info.asset.downloadUrl && info.asset.size >= 0);
   }
 
   function showDialog(info) {
@@ -219,7 +269,7 @@
         'VertexTV ' + (info.latest || '') + ' is available — you are on ' +
         (info.current || '') + '.' +
         (canDownload(info)
-          ? ' Download it here (' + formatMB(info.asset.size) + '), or from the release page.' +
+          ? ' Download it here' + (info.asset.size > 0 ? ' (' + formatMB(info.asset.size) + ')' : '') + ', or from the release page.' +
             (info.os === 'android'
               ? ' Android will ask you to confirm the install.'
               : ' The installer is unsigned, so Windows may show a SmartScreen prompt.')
@@ -242,8 +292,9 @@
       bar.hidden = false;
       fill.style.width = '0%';
       prog.hidden = false;
-      prog.textContent = 'Downloading update… 0% (0.0 MB of ' +
-        formatMB(info.asset && info.asset.size) + ')';
+      prog.textContent = (info.asset && info.asset.size > 0)
+        ? 'Downloading update… 0% (0.0 MB of ' + formatMB(info.asset.size) + ')'
+        : 'Downloading update…';
       error.hidden = true;
       setButtons([makeBtn('Cancel', false, cancelDownload)]);
     }
@@ -293,9 +344,10 @@
       var done = p.downloaded || 0;
       var pct = progressPct(done, total);
       fill.style.width = pct + '%';
-      prog.textContent = 'Downloading update… ' + pct + '% (' +
-        formatMB(done) + ' of ' + formatMB(total) + ')' +
-        (pct >= 100 ? ' — verifying…' : '');
+      prog.textContent = total > 0
+        ? 'Downloading update… ' + pct + '% (' + formatMB(done) + ' of ' + formatMB(total) + ')' +
+          (pct >= 100 ? ' — verifying…' : '')
+        : 'Downloading update… ' + formatMB(done);
     }
 
     function startDownload() {
@@ -388,9 +440,11 @@
     if (inFlight) return inFlight;
     inFlight = invoke('check_update').then(function (info) {
       inFlight = null;
+      if (info) recordSuccess(info);
       return info || null;
     }, function (err) {
       inFlight = null;
+      recordFailure();
       throw err;
     });
     return inFlight;
@@ -401,6 +455,19 @@
     if (manual) {
       setStatus('Checking for updates…');
       if (btn) btn.disabled = true;
+    }
+    if (!manual) {
+      var cached = freshCachedResult();
+      if (cached) {
+        if (cached.available && snoozedVersion() !== (cached.latest || '')) {
+          showDialog(cached);
+        }
+        return Promise.resolve(cached);
+      }
+      var cache = readCache();
+      if (cache && cache.nextAutoAt && Date.now() < cache.nextAutoAt) {
+        return Promise.resolve(null); // failure backoff
+      }
     }
     return runCheck().then(function (info) {
       if (btn) btn.disabled = false;

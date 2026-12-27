@@ -1,7 +1,7 @@
 // Round 18 (Android v1.1.11 mirror, PC): cleaner match rows,
 // team/player/competition/country tabs on one page, country
 // search + page, trending/featured hand drag + wheel, crest
-// initials fallback. Local v2.0.5, no build on his wait word.
+// initials fallback. Local v2.0.6, no build on his wait word.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -91,8 +91,8 @@ test('crest initials fallback: img transparent until loaded, never empty', () =>
   assert.match(css, /\.player-photo img\.loaded\{opacity:1\}/);
 });
 
-test('version 2.0.5 stamps', () => {
+test('version 2.0.6 stamps', () => {
   const conf = JSON.parse(fs.readFileSync(
     path.join(root, 'src-tauri/tauri.conf.json'), 'utf8').replace(/\r\n/g, '\n'));
-  assert.equal(conf.version, '2.0.5');
+  assert.equal(conf.version, '2.0.6');
 });

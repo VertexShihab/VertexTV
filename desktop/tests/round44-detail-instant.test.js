@@ -1,4 +1,4 @@
-// Round 44 (v2.0.5 local): Sofascore detail instant —
+// Round 44 (v2.0.6 local): Sofascore detail instant —
 // cache-first paint (memory + disk), hover/pointerdown
 // prefetch, one paced parallel wave in Rust, skeleton partial
 // paint. Live probe 2026-12-26 (VM, api.sofascore1.com):
@@ -70,7 +70,7 @@ test('skeleton partial paint for detail loading', () => {
   assert.match(js, /skel skel-card/);
 });
 
-test('version 2.0.5 stamps', () => {
-  assert.match(read('src-tauri/tauri.conf.json'), /"version": "2.0.5"/);
-  assert.match(read('src/index.html'), /2.0.5/);
+test('version 2.0.6 stamps', () => {
+  assert.match(read('src-tauri/tauri.conf.json'), /"version": "2.0.6"/);
+  assert.match(read('src/index.html'), /2.0.6/);
 });

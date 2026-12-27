@@ -3,7 +3,7 @@
 // Load more, standings for every competition, cricket chip,
 // per-date cache + adjacent prefetch, More page, proxy rows,
 // calendar, trophies honest note, Top players, squad order,
-// country Details, team Statistics, league icons. v2.0.5.
+// country Details, team Statistics, league icons. v2.0.6.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -17,10 +17,10 @@ const main = fs.readFileSync(path.join(root, 'src-tauri/src/main.rs'), 'utf8').r
 const conf = JSON.parse(fs.readFileSync(
   path.join(root, 'src-tauri/tauri.conf.json'), 'utf8').replace(/\r\n/g, '\n'));
 
-test('version 2.0.5 stamps', () => {
-  assert.equal(conf.version, '2.0.5');
-  assert.match(app, /version: '2.0.5'/);
-  assert.match(html, /id="sideVersion">2.0.5</);
+test('version 2.0.6 stamps', () => {
+  assert.equal(conf.version, '2.0.6');
+  assert.match(app, /version: '2.0.6'/);
+  assert.match(html, /id="sideVersion">2.0.6</);
 });
 
 test('no Scores Watch join; Home Watch Now stays', () => {

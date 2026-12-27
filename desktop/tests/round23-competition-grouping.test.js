@@ -1,7 +1,7 @@
 // Round 23 (2026-12-24 PC): Scores schedule grouped by
 // competition box — league icon + name header left, clean
 // team-vs-team rows below. Club + national all kept, league
-// icon one fixed size. Version stays 2.0.5, local only.
+// icon one fixed size. Version stays 2.0.6, local only.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -56,10 +56,10 @@ test('league icon fixed size everywhere, never huge natural size', () => {
   assert.match(css, /\.score-comp-row \.score-league-badge\{min-width:26px;width:26px;height:26px/);
 });
 
-test('version stays 2.0.5', () => {
+test('version stays 2.0.6', () => {
   const conf = JSON.parse(fs.readFileSync(
     path.join(root, 'src-tauri/tauri.conf.json'), 'utf8').replace(/\r\n/g, '\n'));
-  assert.equal(conf.version, '2.0.5');
+  assert.equal(conf.version, '2.0.6');
 });
 
 test('schedule detail: date left, stacked crests, score right, W/L, bell upcoming', () => {
