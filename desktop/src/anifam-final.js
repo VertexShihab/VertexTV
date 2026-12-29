@@ -1325,7 +1325,7 @@
     opts = opts || {};
     var report = {
       generatedAt: new Date().toISOString(),
-      app: { name: 'VertexTV', version: sanitizeText(opts.appVersion || '2.0.18', 40) },
+      app: { name: 'VertexTV', version: sanitizeText(opts.appVersion || '2.0.19', 40) },
       webView: {
         userAgent: sanitizeText(navigator.userAgent || '', 400),
         platform: sanitizeText(navigator.platform || '', 80),
@@ -1548,7 +1548,7 @@
     if (exportBtn) {
       exportBtn.addEventListener('click', function () {
         var counts = exportLogs({
-          appVersion: '2.0.18',
+          appVersion: '2.0.19',
           settings: {
             theme: document.documentElement.dataset.themePref || theme(),
             resolvedTheme: theme(),

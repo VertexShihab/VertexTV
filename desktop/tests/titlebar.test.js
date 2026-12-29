@@ -49,7 +49,13 @@ test('AniFam structure: nav arrows, expanding search, notch with theme in profil
   // Notch geometry (AniFam styles-glass.css).
   assert.match(shellCss, /\.top-right-cluster \{[^}]*width: 142px; height: 32px;[^}]*padding: 3px 3px 0 8px;[^}]*border-radius: 0 0 0 14px;/s);
   assert.match(shellCss, /--notch-fill: rgba\(0, 0, 0, 0\.42\);/);
-  assert.match(shellCss, /:root\[data-theme="light"\] \.top-right-cluster \{ --notch-fill: transparent; \}/);
+  // Light fill is AniFam's black 12% on the WHOLE notch (theme
+  // included); the window buttons carry no fill of their own, so
+  // the cluster is one box, not theme-outside + grey win box
+  // (user 2026-12-29).
+  assert.match(shellCss, /:root\[data-theme="light"\] \.top-right-cluster \{ --notch-fill: rgba\(0, 0, 0, 0\.12\); \}/);
+  assert.doesNotMatch(shellCss, /\[data-theme="light"\] #topbar \.win-controls \{ background:/);
+  assert.match(shellCss, /#topbar \.win-controls, \.win-controls \{[^}]*background: transparent;/s);
   assert.match(shellCss, /\.top-right-cluster::before \{[^}]*left: -8px;[^}]*radial-gradient\(circle at 0 100%, transparent 7\.75px, var\(--notch-fill\) 8\.25px\)/s);
   assert.match(shellCss, /#topbar \{[^}]*padding: 0 154px 0 16px;/);
   // Theme slot: 30x24 r8, 16px glyph, 65ms, no press scale.

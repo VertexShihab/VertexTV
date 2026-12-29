@@ -298,11 +298,13 @@ body.sidebar-collapsed .side-count {
   border-radius: var(--r); box-shadow: var(--shadow-lg);
 }
 #btnTheme { margin-right: 8px; }
+/* No fill of its own: the whole notch (theme + separator +
+   min/max/close) is one surface, AniFam styles-glass.css. A fill
+   here paints a separate box around the window buttons only. */
 #topbar .win-controls {
   gap: 2px; padding: 3px; border-radius: 0 0 0 14px;
-  background: rgba(0, 0, 0, 0.42);
+  background: transparent;
 }
-:root[data-theme="light"] #topbar .win-controls { background: rgba(0, 0, 0, 0.12); }
 .win-btn { width: 30px; height: 24px; border-radius: 7px; color: var(--text-2); }
 .win-btn svg { width: 12px; height: 12px; }
 .win-btn:hover { background: var(--ov-2); color: var(--text); }
@@ -609,9 +611,10 @@ body.player-mode #topbar::before { display: none; }
   -webkit-app-region: drag;
   transition: background var(--slow) var(--ease);
 }
-/* Light: no grey box — notch is transparent, same surface as the
-   app, matching dark structure; only icon colours adapt. */
-:root[data-theme="light"] .top-right-cluster { --notch-fill: transparent; }
+/* Light: AniFam styles-glass.css exact — black 12% over the whole
+   notch, theme toggle included, so the cluster reads as one box
+   (user 2026-12-29: alada box hoye geche, purota same thakar kotha). */
+:root[data-theme="light"] .top-right-cluster { --notch-fill: rgba(0, 0, 0, 0.12); }
 .top-right-cluster::before {
   content: ""; position: absolute; left: -8px; top: 0; width: 8px; height: 8px;
   background: radial-gradient(circle at 0 100%, transparent 7.75px, var(--notch-fill) 8.25px);

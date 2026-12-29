@@ -20,12 +20,12 @@ const main = read('src-tauri/src/main.rs');
 const conf = JSON.parse(read('src-tauri/tauri.conf.json'));
 const cargo = read('src-tauri/Cargo.toml');
 
-test('version 2.0.18 in every stamp', () => {
-  assert.equal(conf.version, '2.0.18');
-  assert.match(cargo, /version = "2.0.18"/);
-  assert.match(app, /version: '2.0.18'/);
-  assert.match(html, /id="sideVersion">2.0.18</);
-  assert.match(html, /id="aboutVersion">2.0.18</);
+test('version 2.0.19 in every stamp', () => {
+  assert.equal(conf.version, '2.0.19');
+  assert.match(cargo, /version = "2.0.19"/);
+  assert.match(app, /version: '2.0.19'/);
+  assert.match(html, /id="sideVersion">2.0.19</);
+  assert.match(html, /id="aboutVersion">2.0.19</);
 });
 
 test('five sources only, PlayZ default, no Durbar/Vertex revived', () => {

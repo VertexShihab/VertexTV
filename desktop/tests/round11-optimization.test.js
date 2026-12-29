@@ -35,7 +35,8 @@ test('offscreen boxes skip layout/paint', () => {
   assert.match(css, /\.cat-box\{content-visibility:auto/);
   assert.match(css, /\.chan-tile,\.poster-grid>\*,\.broadcaster-box\{content-visibility:auto/);
 });
-test('light notch transparent, no grey box', () => {
+test('light notch one box: AniFam black 12% on whole cluster, win buttons unfilled', () => {
   const shell = fs.readFileSync(path.join(__dirname, '..', 'src', 'anifam-shell.css'), 'utf8').replace(/\r\n/g, '\n');
-  assert.match(shell, /\[data-theme="light"\] \.top-right-cluster \{ --notch-fill: transparent; \}/);
+  assert.match(shell, /\[data-theme="light"\] \.top-right-cluster \{ --notch-fill: rgba\(0, 0, 0, 0\.12\); \}/);
+  assert.doesNotMatch(shell, /\[data-theme="light"\] #topbar \.win-controls \{ background:/);
 });

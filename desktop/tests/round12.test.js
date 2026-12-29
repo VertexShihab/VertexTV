@@ -25,9 +25,9 @@ test('round12: featured bigger, design C bottom-left (AniFam hero)', () => {
   assert.match(r12, /\.hero-ctrl\{right:36px;bottom:36px\}/);
 });
 
-test('round12: icon cache refresh hook + runtime window icon, version 2.0.18', () => {
+test('round12: icon cache refresh hook + runtime window icon, version 2.0.19', () => {
   const cfg = JSON.parse(read('src-tauri/tauri.conf.json'));
-  assert.equal(cfg.version, '2.0.18');
+  assert.equal(cfg.version, '2.0.19');
   assert.equal(cfg.bundle.windows.nsis.installerIcon, 'icons/icon.ico');
   assert.equal(cfg.bundle.windows.nsis.installerHooks, 'nsis/hooks.nsh');
   const hooks = read('src-tauri/nsis/hooks.nsh');
@@ -38,10 +38,10 @@ test('round12: icon cache refresh hook + runtime window icon, version 2.0.18', (
   assert.match(main, /win\.set_icon\(icon\)/);
   assert.match(read('src-tauri/Cargo.toml'), /features = \["image-png"\]/);
   for (const f of ['src/app.js', 'src/index.html', 'src/anifam-final.js', 'src-tauri/Cargo.toml']) {
-    assert.match(read(f), /2.0.18/, f);
+    assert.match(read(f), /2.0.19/, f);
     assert.doesNotMatch(read(f), /0\.4\.30/, f);
   }
-  assert.match(read('src-tauri/Cargo.lock'), /name = "vertextv"\nversion = "2.0.18"/);
+  assert.match(read('src-tauri/Cargo.lock'), /name = "vertextv"\nversion = "2.0.19"/);
   // icon.ico frames are the dark logo A PNGs (32/128/256 match files).
   const crypto = require('node:crypto');
   const ico = fs.readFileSync(path.join(__dirname, '..', 'src-tauri/icons/icon.ico'));
