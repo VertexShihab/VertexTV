@@ -14,7 +14,7 @@ const css = fs.readFileSync(path.join(root, 'src/styles.css'), 'utf8').replace(/
 const js = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8').replace(/\r\n/g, '\n');
 const conf = JSON.parse(fs.readFileSync(path.join(root, 'src-tauri/tauri.conf.json'), 'utf8').replace(/\r\n/g, '\n'));
 
-test('version 2.0.19 stamps', () => { assert.equal(conf.version, '2.0.19'); });
+test('version 2.0.20 stamps', () => { assert.equal(conf.version, '2.0.20'); });
 
 test('3-dot menu top-right carries all four options', () => {
   assert.match(html, /id="iptvMenuWrap"/);

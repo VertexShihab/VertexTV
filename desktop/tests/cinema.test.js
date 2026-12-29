@@ -126,6 +126,8 @@ test('button: bottom-right before Mini, icon-only, AniFam tooltip', () => {
 test('css: cinema grid, explicit button order, green when on', () => {
   const css = src('watch.css');
   assert.match(css, /@media \(min-width: 1241px\) \{[\s\S]*?body\.cinema \.wp \{ display: grid; grid-template-columns: minmax\(0,1fr\) 392px;/);
+  assert.match(css, /body\.cinema \.wp \{[^}]*grid-template-rows: auto auto auto auto 1fr;/,
+    'servers row absorbs schedule-span slack; title/meta/actions rows never stretch apart');
   assert.match(css, /body\.cinema \.wp-main \{ display: contents; \}/,
     'display:contents breakout, no reparent');
   assert.match(css, /body\.cinema \.wp-slot \{ grid-column: 1 \/ -1; grid-row: 1; width: min\(100%, calc\(\(100vh - var\(--topbar-h\) - 40px\) \* 16 \/ 9\)\); margin: 0 auto; \}/,

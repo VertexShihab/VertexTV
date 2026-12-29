@@ -41,7 +41,14 @@ body.watch-mode #main { max-width: none; margin: 0; padding: 0; }
    break out of .wp-main without re-parenting the player root or
    the <video> — stream state stays exactly as it was. */
 @media (min-width: 1241px) {
-  body.cinema .wp { display: grid; grid-template-columns: minmax(0,1fr) 392px; column-gap: 28px; align-items: start; }
+  /* Last row is 1fr on purpose: the Schedule column spans rows
+     2-5 at full viewport height, and with all-auto rows the grid
+     spreads that extra height across title/meta/actions/servers,
+     pushing the Servers panel far below the player with big gaps
+     between the head lines (user report 2026-12-29). The 1fr
+     servers row absorbs the slack below the panel instead; the
+     panel itself stays at the row top (align-items: start). */
+  body.cinema .wp { display: grid; grid-template-columns: minmax(0,1fr) 392px; grid-template-rows: auto auto auto auto 1fr; column-gap: 28px; align-items: start; }
   body.cinema .wp-main { display: contents; }
   body.cinema .wp-slot { grid-column: 1 / -1; grid-row: 1; width: min(100%, calc((100vh - var(--topbar-h) - 40px) * 16 / 9)); margin: 0 auto; }
   body.cinema .wp-title { grid-column: 1; grid-row: 2; }
