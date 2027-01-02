@@ -76,10 +76,10 @@ test('PiP page: opacity, drag, resize, pause, restore, close, fullscreen, auto-h
   assert.match(css, /#pip-stage\.idle #pip-top\{opacity:0/);
 });
 
-test('placeholder + version 2.0.20', () => {
+test('placeholder + version 2.0.21', () => {
   const app = src('app.js');
   assert.match(app, /Playing in picture in picture/);
   assert.match(app, /Back from PiP/);
   assert.match(app, /P\.requestPipReturn\(\)/);
-  assert.match(src('index.html'), /2.0.20/);
+  assert.match(src('index.html'), /2.0.21/);
 });

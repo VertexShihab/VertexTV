@@ -1288,7 +1288,7 @@ const state = {
   scoresCap: 60,
   heroScores: {}, // sport -> ESPN score list, feeding the row scores
   rowScoreIndex: {}, // sport -> Map("normA|normB" -> score record), for row scores
-  version: '2.0.20',
+  version: '2.0.21',
   expandedGroups: new Set(), // league names expanded past the 5-row cap
   loaded: { home: false, channels: false, highlights: false, scores: false, iptv: false },
   // Bumped on every successful feed load / favourite toggle; the

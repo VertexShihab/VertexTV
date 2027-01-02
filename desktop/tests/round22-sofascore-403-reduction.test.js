@@ -9,7 +9,7 @@ const app = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8').replace(/\r\n
 const html = fs.readFileSync(path.join(root, 'src/index.html'), 'utf8').replace(/\r\n/g, '\n');
 const conf = JSON.parse(fs.readFileSync(path.join(root, 'src-tauri/tauri.conf.json'), 'utf8').replace(/\r\n/g, '\n'));
 
-test('version 2.0.20 stamps', () => { assert.equal(conf.version, '2.0.20'); });
+test('version 2.0.21 stamps', () => { assert.equal(conf.version, '2.0.21'); });
 
 test('dead whole-sport never called, 21 essential club+national incl India/Bangladesh', () => {
   assert.doesNotMatch(rs, /sport\/football\/scheduled-events/);

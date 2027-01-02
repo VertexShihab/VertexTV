@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "version": "2.0.20",
+  "version": "2.0.21",
   "app": {
     "windows": [
       {
@@ -17,7 +17,7 @@
     ],
     "resources": [],
     "android": {
-      "versionCode": 2020
+      "versionCode": 2021
     }
   }
 }

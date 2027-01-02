@@ -878,7 +878,7 @@ async function mockInvoke(cmd, args) {
       window.__sofaRetryDone = true;
       return Promise.resolve(true);
     case 'app_version':
-      return Promise.resolve('2.0.20');
+      return Promise.resolve('2.0.21');
     case 'resolve_stream':
     case 'resolve_channel': {
       // Fixture: c1's SD server is the known-dead one (403), so
@@ -1117,7 +1117,7 @@ async function mockInvoke(cmd, args) {
       return Promise.reject(new Error('mock: no ?mockStream= given'));
     }
     case 'check_update':
-      return Promise.resolve({ current: '2.0.20', latest: null, available: false, url: null, asset: null, os: 'windows' });
+      return Promise.resolve({ current: '2.0.21', latest: null, available: false, url: null, asset: null, os: 'windows' });
     case 'download_update':
       return Promise.resolve({ version: (args && args.version) || '', name: (args && args.asset && args.asset.name) || '', size: (args && args.asset && args.asset.size) || 0 });
     case 'cancel_update_download':
@@ -1434,7 +1434,7 @@ const state = {
   scoresCap: 60,
   heroScores: {}, // sport -> ESPN score list, feeding the row scores
   rowScoreIndex: {}, // sport -> Map("normA|normB" -> score record), for row scores
-  version: '2.0.20',
+  version: '2.0.21',
   expandedGroups: new Set(), // league names expanded past the 5-row cap
   loaded: { home: false, channels: false, highlights: false, scores: false, iptv: false },
   // Bumped on every successful feed load / favourite toggle; the
@@ -7460,13 +7460,13 @@ function featuredCarousel(slides) {
   }
   root.addEventListener('pointerenter', () => { hold = true; arm(); });
   root.addEventListener('pointerleave', () => { hold = false; arm(); });
-  // Hand swipe + wheel (Android v1.1.11 mirror, PC mouse):
-  // drag moves the card info with the pointer, release past
-  // the threshold changes slide, otherwise it snaps back.
-  // Auto-rotate pauses for the gesture, then re-arms.
+  // Hand swipe (Android v1.1.11 mirror, PC mouse): drag moves
+  // the card info with the pointer, release past the threshold
+  // changes slide, otherwise it snaps back. No wheel handler:
+  // mouse wheel over the card must scroll the page, not change
+  // slide (2027-01-02). Arrows/dots/auto-rotate still change it.
   if (slides.length > 1) {
     let swipe = null; let suppressUntil = 0;
-    let wheelAcc = 0; let wheelAt = 0;
     root.addEventListener('pointerdown', (e) => {
       if (e.button != null && e.button !== 0) return;
       if (e.target.closest('.hero-ctrl')) return;
@@ -7504,21 +7504,6 @@ function featuredCarousel(slides) {
     };
     root.addEventListener('pointerup', endSwipe, { passive: true });
     root.addEventListener('pointercancel', endSwipe, { passive: true });
-    root.addEventListener('wheel', (e) => {
-      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY)
-        ? e.deltaX : e.deltaY;
-      if (!delta) return;
-      const nowMs = Date.now();
-      if (nowMs - wheelAt > 450) wheelAcc = 0;
-      wheelAt = nowMs;
-      wheelAcc += delta;
-      if (Math.abs(wheelAcc) < 48) return;
-      e.preventDefault();
-      hold = true; arm();
-      go(index + (wheelAcc > 0 ? 1 : -1));
-      wheelAcc = 0;
-      hold = false; arm(); // auto-rotate resumes after wheel
-    }, { passive: false });
     root.addEventListener('click', (e) => {
       if (Date.now() < suppressUntil) {
         e.preventDefault(); e.stopPropagation();

@@ -64,13 +64,13 @@ test('country: search filter, popular preload, page, rust command paced+cached',
   assert.match(main, /get_sofascore_country/);
 });
 
-test('hand drag + wheel: trending row and featured, snap, pause/resume', () => {
+test('hand drag: trending row wheel, featured swipe only, snap, pause/resume', () => {
   assert.match(app, /function bindDragScroll\(row\)/);
   assert.match(app, /bindDragScroll\(host\.querySelector\('\.score-trending-row'\)\)/);
   assert.match(app, /suppressUntil = Date\.now\(\) \+ 400/);
   assert.match(app, /dx <= -48\) go\(index \+ 1\)/);
   assert.match(app, /dx >= 48\) go\(index - 1\)/);
-  assert.match(app, /wheelAcc/);
+  assert.doesNotMatch(app, /wheelAcc/); // featured wheel removed 2027-01-02: page scrolls
   assert.match(app, /auto-rotate resumes/);
   assert.match(css, /\.score-trending-row\{scroll-snap-type:x proximity/);
   assert.match(css, /\.score-trend-card\{scroll-snap-align:start\}/);
@@ -91,8 +91,8 @@ test('crest initials fallback: img transparent until loaded, never empty', () =>
   assert.match(css, /\.player-photo img\.loaded\{opacity:1\}/);
 });
 
-test('version 2.0.20 stamps', () => {
+test('version 2.0.21 stamps', () => {
   const conf = JSON.parse(fs.readFileSync(
     path.join(root, 'src-tauri/tauri.conf.json'), 'utf8').replace(/\r\n/g, '\n'));
-  assert.equal(conf.version, '2.0.20');
+  assert.equal(conf.version, '2.0.21');
 });
