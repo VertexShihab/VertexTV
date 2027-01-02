@@ -102,7 +102,7 @@ test('PiP size/crash/lag: no rect feedback, real aspect, 720 cap', () => {
   assert.match(kt, /ratio > 2\.39/);
   // Lag: Auto caps 720p in PiP like mini; chrome paint skipped.
   assert.match(player, /__vertexPipMode[\s\S]*?_applyMiniQualityCap\(\)/);
-  assert.match(player, /if \(!P\.mini && !P\._pipMode\) \{\s*P\._schedulePaintTime/);
+  assert.match(player, /if \(!P\.mini && !P\._pipMode && !\(P\._isMobile\(\) && !P\._fsOn\)\) \{\s*P\._schedulePaintTime/);
   const pm = read('src/player-mobile.css');
   assert.match(pm, /body\.pip-mode \*:not\(video\) \{\s*animation: none !important;/);
 });

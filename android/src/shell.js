@@ -639,7 +639,7 @@
       paintFont();
       setThemePref('auto');
       syncFontGrid(); syncSettingsControls();
-      [['qualityPref', 'auto'], ['bufferPref', 'balanced']].forEach(function (pair) {
+      [['qualityPref', '480'], ['bufferPref', 'balanced']].forEach(function (pair) {
         var el = document.getElementById(pair[0]);
         if (el && el.value !== pair[1]) {
           el.value = pair[1];

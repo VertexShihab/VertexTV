@@ -1288,7 +1288,7 @@ const state = {
   scoresCap: 60,
   heroScores: {}, // sport -> ESPN score list, feeding the row scores
   rowScoreIndex: {}, // sport -> Map("normA|normB" -> score record), for row scores
-  version: '2.0.21',
+  version: '2.0.22',
   expandedGroups: new Set(), // league names expanded past the 5-row cap
   loaded: { home: false, channels: false, highlights: false, scores: false, iptv: false },
   // Bumped on every successful feed load / favourite toggle; the
@@ -1314,7 +1314,9 @@ const state = {
     customId: null, // custom playlist open in the custom browser
     customEditing: null, // custom playlist id in the rename form, null when creating
   },
-  qualityPref: localStorage.getItem('vertex.quality') || 'auto',
+  // Default resolution 480p on phone (low-end decode); Settings >
+  // Playback > Default resolution changes it, saved choice wins.
+  qualityPref: localStorage.getItem('vertex.quality') || '480',
   forceLow: localStorage.getItem('vertex.forceLow') === '1',
   bufferPref: localStorage.getItem('vertex.bufferPref') || 'balanced',
   // Favourite-team match notifications: ON unless turned off in
@@ -2475,7 +2477,10 @@ setInterval(() => {
   if (document.hidden || document.fullscreenElement || (P && P._fsOn)) return;
   const playing = !!(watchSession.play && (watchSession.mounted || isMiniOpen()));
   if (state.loaded.home && !playing) loadEvents(true, true);
-  if (watchSession.play && (watchSession.mounted || isMiniOpen())) {
+  // Watch schedule/score refresh only while the watch page is
+  // actually mounted. In mini/PiP the page is not visible, and
+  // the fetch + repaint competed with decode on low-end phones.
+  if (watchSession.play && watchSession.mounted && !isMiniOpen()) {
     // Captured source may differ from the browsing source: its
     // schedule refreshes watch-locally, home state untouched.
     if (watchSource() !== state.source) ensureWatchScheduleEvents(true);
@@ -2483,9 +2488,9 @@ setInterval(() => {
   }
   if (state.loaded.channels && !playing) loadChannels(true, true);
   if (state.loaded.highlights && !playing) loadHighlights(true, true);
-  if (state.tab === 'scores'
+  if (!playing && state.tab === 'scores'
       && Date.now() - state.scoresLoadedAt >= 55000) loadScores(true);
-  if (state.loaded.iptv && state.tab === 'iptv'
+  if (!playing && state.loaded.iptv && state.tab === 'iptv'
       && (state.iptv.sub === 'list' || state.iptv.sub === 'browse')) {
     loadIptvPlaylists();
   }
@@ -4707,7 +4712,10 @@ function openPlayerEntry(play) {
     streams: play.streams, streamIndex: play.index || 0,
     reconnect: !!play.reconnect, key: play.key, autoPick,
   });
-  if (mountWatch) { paintWatchPage(); syncWatchPlaceholder(); }
+  // mountWatchPage already painted head/servers; painting again
+  // here rebuilt the whole server grid in the same click task,
+  // before the browser could show the player page (low-end lag).
+  if (mountWatch) syncWatchPlaceholder();
 }
 
 // Drop the (single) player entry wherever it sits — opening a new
@@ -5155,6 +5163,12 @@ function setWatchSession(play) {
 // underlying section (state.tab unchanged), scroll to top — or
 // back to the saved watch scroll on a mini restore.
 function mountWatchPage(play, opts) {
+  // Stop building hidden lists the moment playback opens;
+  // unstamped renderedKey re-renders them on return.
+  cancelProgressive('home');
+  cancelProgressive('channels');
+  cancelProgressive('iptv');
+  cancelProgressive('highlights');
   setWatchSession(play);
   const already = watchSession.mounted;
   if (!already) {
@@ -5441,7 +5455,7 @@ function watchStreamsNow() {
 // The panel skeleton (head/search/sort) is built once per stream
 // so repaints on race/failover/health never eat the search input's
 // focus or value; only the count + grid repaint.
-function paintWatchServers() {
+function paintWatchServers(deferGrid) {
   const host = els.watchServersHost;
   const play = watchSession.play;
   if (!host || !play) return;
@@ -5464,7 +5478,7 @@ function paintWatchServers() {
       + sort.label + '</span></button></div>'
       + '<div class="an-eps" data-watch-server-grid></div></div>';
   }
-  paintWatchServerGrid();
+  if (!deferGrid) paintWatchServerGrid();
 }
 
 function watchServerBadgesHtml(s, i, index, fastest) {
@@ -5775,19 +5789,30 @@ function paintWatchSchedule() {
     + chips + '</div>' + body;
 }
 
+// Run after the browser has painted once: a single rAF callback
+// still runs BEFORE that frame's paint, so heavy below-the-fold
+// work in it delays the player page itself on a low-end phone.
+function deferAfterPaint(fn) {
+  requestAnimationFrame(() => requestAnimationFrame(fn));
+}
+
 function paintWatchPage() {
   if (!watchSession.play) return;
   paintWatchHead();
-  paintWatchServers();
-  // Phone: Up next is below the fold — paint it next frame so
-  // Watch opens with the player in the first frame, not after
-  // building the whole schedule (Shihab 2026-12-23).
   if (isMobileDoc()) {
+    // Player + title first frame; servers grid and Up next are
+    // below the fold and build after that paint (Watch Now felt
+    // slow to reach the player page, Shihab 2027-01-02).
+    paintWatchServers(true);
     const play = watchSession.play;
-    requestAnimationFrame(() => {
-      if (watchSession.play === play && watchSession.mounted) paintWatchSchedule();
+    deferAfterPaint(() => {
+      if (watchSession.play === play && watchSession.mounted) {
+        paintWatchServerGrid();
+        paintWatchSchedule();
+      }
     });
   } else {
+    paintWatchServers();
     paintWatchSchedule();
   }
 }
@@ -6267,6 +6292,8 @@ async function ensureRowScores(force) {
 // while Home is visible and patch rows in place.
 setInterval(() => {
   if (document.hidden || state.tab !== 'home' || watchMounted()) return;
+  // Mini/PiP over Home: no score fetch/patch beside decode.
+  if (watchSession.play && isMiniOpen()) return;
   if (state.loaded.home) ensureRowScores(true);
 }, 60000);
 function fmtKickoffTime(ev) {
@@ -6763,7 +6790,10 @@ function featuredCarousel(slides) {
   function arm() {
     clearTimeout(timer); timer = null;
     if (hold || reduced || slides.length < 2) return;
-    if (document.hidden) { timer = setTimeout(arm, FEATURED_POLL); return; }
+    // No carousel rotation beside a playing stream (watch/mini/
+    // PiP): the transform + crest repaint is pure decode rivals.
+    const streamOpen = watchSession.play && (watchSession.mounted || isMiniOpen());
+    if (document.hidden || streamOpen) { timer = setTimeout(arm, FEATURED_POLL); return; }
     timer = setTimeout(() => { if (document.hidden) { arm(); return; } if (root.isConnected) go(index + 1); }, FEATURED_MS);
   }
   function byStatusLive(ev) {
@@ -7322,6 +7352,11 @@ function optionScore(o) {
   } else if (state.qualityPref && state.qualityPref !== 'auto') {
     const want = parseInt(state.qualityPref, 10);
     f = h === want ? 0.78 : h && h < want ? 0.94 : h > want ? 1.08 : 0.97;
+  } else if (document.documentElement.classList.contains('mobile')) {
+    // Low-end lag: Auto preferred the FHD server (0.88), and a
+    // single-rung FHD stream cannot be capped down in the
+    // player. On mobile HD wins ties; FHD is the fallback.
+    f = h === 720 ? 0.88 : h && h <= 480 ? 0.94 : h > 1080 ? 1.2 : h >= 1080 ? 1.08 : 0.97;
   } else if (h >= 1080) f = 0.88;
   else if (h === 720) f = 0.94;
   else if (h && h <= 480) f = 1;
@@ -7938,7 +7973,15 @@ async function playEventFastest(ev, srcOverride) {
     ? prefetchCache[ev.id] : null;
   const fresh = hit && Date.now() - hit.at < 60000;
   const options = fresh ? hit.options : buildEventOptions(ev, srcOverride);
-  const raceP = fresh ? hit.promise : raceStreams(options);
+  // Phone: start the server race AFTER the player page paints.
+  // Starting 3 resolve/probe chains inside the click task stole
+  // the main thread + radio from the page transition itself.
+  // autoPick still waits its bounded 900 ms from player open.
+  const raceP = fresh ? hit.promise
+    : isMobileDoc()
+      ? new Promise((resolve) => deferAfterPaint(
+          () => resolve(raceStreams(options).catch(() => null))))
+      : raceStreams(options);
   await playOptions(options, playCtx, raceP);
 }
 
@@ -8020,7 +8063,11 @@ function channelPlayDescriptor(ch, feedSource) {
           window.VertexPlayer.probeUpdate();
         }
       };
-      raceP = raceStreams(opts).then((race) => {
+      const runRace = () => raceStreams(opts);
+      raceP = (isMobileDoc()
+        ? new Promise((resolve) => deferAfterPaint(
+            () => resolve(runRace().catch(() => null))))
+        : runRace()).then((race) => {
         if (race && race.done) {
           race.done.then(() => {
             if (window.VertexPlayer && playerKeyNow() === key) {
@@ -12311,6 +12358,8 @@ async function loadScores(force, entering) {
 // (Android parity; the 90 s auto-refresh also revalidates).
 setInterval(() => {
   if (state.tab !== 'scores' || document.hidden || isFullOpen()) return;
+  // Mini/PiP playing over Scores: no poll beside decode.
+  if (watchSession.play && (watchSession.mounted || isMiniOpen())) return;
   if (Date.now() - state.scoresLoadedAt >= 55000) loadScores(true);
 }, 15000);
 
@@ -13754,6 +13803,9 @@ function latBadgesInRoots() {
 
 async function measureLatency(force) {
   if (document.hidden || isFullOpen()) return;
+  // Mini/PiP playing over the list: badge probes + rect scans
+  // compete with decode; badges refresh after playback closes.
+  if (watchSession.play && (watchSession.mounted || isMiniOpen())) return;
   const now = Date.now();
   const kriraBySource = new Map(); // source -> { visible: [], prefetch: [] }
   const iptvByPlaylist = new Map(); // pid -> { visible: [], prefetch: [] }
@@ -13960,6 +14012,8 @@ try {
 // the same TTL, so this is one probe per stream per 5 minutes).
 setInterval(() => {
   if (document.hidden) return;
+  // No badge probes beside a playing stream (mini/PiP included).
+  if (watchSession.play && (watchSession.mounted || isMiniOpen())) return;
   const searchOpen = els.globalSearchResults
     && !els.globalSearchResults.classList.contains('hidden');
   if (state.tab === 'channels' || state.tab === 'iptv' || searchOpen) {
@@ -14952,7 +15006,7 @@ els.qualityPref.addEventListener('change', () => {
   state.qualityPref = els.qualityPref.value;
   localStorage.setItem('vertex.quality', state.qualityPref);
   applySettingsToPlayer();
-  toast('Preferred quality: ' + (state.qualityPref === 'auto' ? 'Auto' : state.qualityPref + 'p'));
+  toast('Default resolution: ' + (state.qualityPref === 'auto' ? 'Auto' : state.qualityPref + 'p'));
 });
 els.forceLow.addEventListener('change', () => {
   state.forceLow = els.forceLow.checked;

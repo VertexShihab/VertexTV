@@ -28,6 +28,7 @@ import android.view.PixelCopy
 import android.webkit.JavascriptInterface
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -37,7 +38,32 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import android.util.Base64
+import android.view.SurfaceView
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.TrackSelectionParameters
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
+import androidx.media3.exoplayer.drm.FrameworkMediaDrm
+import androidx.media3.exoplayer.drm.LocalMediaDrmCallback
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import org.json.JSONArray
+import org.json.JSONObject
 
+@OptIn(UnstableApi::class)
 class MainActivity : TauriActivity() {
   // Notification tap that cold-starts the app: the renderer is
   // not booted yet, so the event id waits here until JS pulls
@@ -71,6 +97,7 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onDestroy() {
+    releaseNativePlayer()
     try { unregisterReceiver(pipReceiver) } catch (_: Exception) {}
     super.onDestroy()
   }
@@ -197,6 +224,19 @@ class MainActivity : TauriActivity() {
           (videoWidth != pipVideoWidth || videoHeight != pipVideoHeight))
       pipActive = active
       pipPlaying = playing
+      // Keep the screen on only while a stream is actually
+      // playing (player/mini/PiP); cleared on pause/close so
+      // the phone can sleep normally everywhere else. No
+      // wake-lock permission needed for the window flag.
+      runOnUiThread {
+        try {
+          if (active && playing) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+          } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+          }
+        } catch (_: Exception) {}
+      }
       if (!inPip && rect != null) pipSourceRect = rect
       if (!inPip && videoWidth > 0 && videoHeight > 0) {
         pipVideoWidth = videoWidth
@@ -233,6 +273,145 @@ class MainActivity : TauriActivity() {
           controller.show(WindowInsetsCompat.Type.systemBars())
           requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
+      }
+    }
+
+    /* ---- Native Media3 engine (engine only) ----
+       The JS player UI, button positions and popups stay exactly
+       as they are; JS punches a transparent hole where the video
+       sits and this bridge plays into a PlayerView behind the
+       WebView at the rect JS reports. Events go back through
+       window.__vertexNativeEvent(jsonString). */
+    @JavascriptInterface
+    fun nativeIsAvailable(): Boolean = true
+
+    @JavascriptInterface
+    fun nativePlay(
+      url: String, kind: String, drmJson: String, isLive: Boolean,
+      maxHeight: Int, maxBitrateKbps: Int, exactHeight: Int,
+      startPosSec: Double, speed: Float, volume: Float,
+      muted: Boolean, bufferPref: String
+    ): Boolean {
+      if (url.isBlank() || isFinishing || isDestroyed) return false
+      // Parse DRM here so a scheme native cannot do (anything but
+      // ClearKey) returns false at once and JS falls back to its
+      // web engine. Never log the URL or the keys.
+      val clearKeyJwk = try {
+        parseClearKeyJwk(drmJson)
+      } catch (_: Exception) {
+        return false
+      }
+      runOnUiThread {
+        nativePlayInternal(
+          url, kind, clearKeyJwk, isLive, maxHeight, maxBitrateKbps,
+          exactHeight, startPosSec, speed, volume, muted, bufferPref)
+      }
+      return true
+    }
+
+    @JavascriptInterface
+    fun nativePause() {
+      runOnUiThread {
+        exoPlayer?.pause()
+        sendNativeState()
+      }
+    }
+
+    @JavascriptInterface
+    fun nativeResume() {
+      runOnUiThread {
+        val player = exoPlayer
+        if (player != null) {
+          if (player.playbackState == Player.STATE_ENDED) {
+            player.seekToDefaultPosition()
+          }
+          player.play()
+          sendNativeState()
+        }
+      }
+    }
+
+    @JavascriptInterface
+    fun nativeStop() {
+      runOnUiThread { nativeStopInternal() }
+    }
+
+    @JavascriptInterface
+    fun nativeSeek(sec: Double) {
+      runOnUiThread {
+        exoPlayer?.seekTo((sec * 1000).toLong().coerceAtLeast(0L))
+        if (nativeLoaded) startNativeTicker()
+        sendNativeState()
+      }
+    }
+
+    @JavascriptInterface
+    fun nativeSetSpeed(speed: Float) {
+      runOnUiThread {
+        if (speed > 0f) exoPlayer?.setPlaybackSpeed(speed)
+      }
+    }
+
+    @JavascriptInterface
+    fun nativeSetVolume(volume: Float, muted: Boolean) {
+      runOnUiThread {
+        exoPlayer?.volume = if (muted) 0f else volume.coerceIn(0f, 1f)
+      }
+    }
+
+    @JavascriptInterface
+    fun nativeSetQuality(maxHeight: Int, maxBitrateKbps: Int, exactHeight: Int) {
+      runOnUiThread {
+        nativeMaxHeight = maxHeight
+        nativeMaxBitrateKbps = maxBitrateKbps
+        nativeExactHeight = exactHeight
+        exactOverrideApplied = false
+        applyNativeQuality()
+        sendNativeState()
+      }
+    }
+
+    /** Device px in window coords; mode 0=fit 1=fill 2=zoom. */
+    @JavascriptInterface
+    fun nativeSetRect(left: Int, top: Int, right: Int, bottom: Int, resizeMode: Int) {
+      runOnUiThread {
+        if (right > left && bottom > top) {
+          nativeRect = Rect(left, top, right, bottom)
+        }
+        nativeResizeMode = resizeMode
+        ensureNativeViews()
+        applyNativeRect()
+      }
+    }
+
+    @JavascriptInterface
+    fun nativeSetVisible(visible: Boolean) {
+      runOnUiThread {
+        if (visible) ensureNativeViews()
+        playerView?.visibility = if (visible) View.VISIBLE else View.GONE
+        if (visible) applyNativeRect()
+      }
+    }
+
+    @JavascriptInterface
+    fun nativeFreeze() {
+      runOnUiThread { nativeFreezeInternal() }
+    }
+
+    @JavascriptInterface
+    fun nativeClearFreeze() {
+      runOnUiThread { clearNativeFreeze() }
+    }
+
+    /** Surround behind the transparent hole follows the app
+     *  theme, so light theme does not read dark around the
+     *  player. PlayerView letterbox stays black. */
+    @JavascriptInterface
+    fun nativeSetBackdrop(dark: Boolean) {
+      runOnUiThread {
+        val color = if (dark) Color.rgb(12, 10, 14) else Color.rgb(246, 244, 248)
+        window.decorView.setBackgroundColor(color)
+        (mainWebView?.parent as? View)?.setBackgroundColor(color)
       }
     }
   }
@@ -355,6 +534,10 @@ class MainActivity : TauriActivity() {
       mainHandler.postDelayed({
         if (!activityResumed && !isInPictureInPictureMode && pipActive) {
           pipActive = false
+          // JS close below also stops native, but its JS may not
+          // run until the next open; stop the engine here too so
+          // a dismissed PiP never keeps playing audio.
+          nativeStopInternal()
           mainWebView?.evaluateJavascript(
             "window.__vertexPipClose && window.__vertexPipClose()", null)
           // The stopped activity's JS may not run until the next
@@ -534,6 +717,14 @@ class MainActivity : TauriActivity() {
     // Capture while the surface is still composited, before
     // Wry pauses the WebView.
     captureLastFrame()
+    // Not PiP: the app is leaving the screen, so the native
+    // engine pauses with it (the WebView engine always did via
+    // Wry's onPause). No auto-resume here: JS owns play state
+    // and resumes if it still wants playback on return.
+    if (nativeLoaded) {
+      exoPlayer?.pause()
+      sendNativeState()
+    }
     super.onPause()
   }
 
@@ -590,10 +781,13 @@ class MainActivity : TauriActivity() {
 
   override fun onWebViewCreate(webView: WebView) {
     mainWebView = webView
-    // Dark WebView surface (#0C0A0E, the app --bg; splash tile
-    // colour): matches the logo-only splash, so there is no white
-    // flash before the first frame.
-    webView.setBackgroundColor(Color.rgb(12, 10, 14))
+    // Transparent WebView surface: the native PlayerView sits
+    // behind it and shows through the hole the page leaves over
+    // the video rect. No white flash before first paint: the
+    // window decor below stays dark #0C0A0E (the app --bg;
+    // splash tile colour), and the page paints its own
+    // background everywhere except the video rect.
+    webView.setBackgroundColor(Color.TRANSPARENT)
     // No forced hardware layer (removed 2026-12-24): pinning the
     // whole page into one hardware layer means its texture is
     // discarded when the surface dies on minimize, and the entire
@@ -602,10 +796,589 @@ class MainActivity : TauriActivity() {
     // raster repaints incrementally; the held last frame above
     // covers the gap either way.
     webView.setLayerType(View.LAYER_TYPE_NONE, null)
+    // The renderer IS the player: do not let Android
+    // deprioritise/kill it while the activity is paused in PiP.
+    if (Build.VERSION.SDK_INT >= 26) {
+      try {
+        webView.setRendererPriorityPolicy(
+          WebView.RENDERER_PRIORITY_IMPORTANT, false)
+      } catch (_: Exception) {}
+    }
     window.decorView.setBackgroundColor(Color.rgb(12, 10, 14))
     super.onWebViewCreate(webView)
     webView.addJavascriptInterface(PlayerFullscreenBridge(), "VertexNative")
     installBackCallback(webView)
+    // Native PlayerView behind the WebView. The WebView may not
+    // have a parent yet here (Rust sets the content view), so
+    // also retry when it attaches; native calls retry as well.
+    ensureNativeViews()
+    webView.addOnAttachStateChangeListener(
+      object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) {
+          ensureNativeViews()
+        }
+
+        override fun onViewDetachedFromWindow(v: View) {}
+      })
+  }
+
+  /* ---- Native Media3 engine ----
+     PlayerView (no controller, black) sits BEHIND the WebView;
+     the page is transparent only over the video rect, so the
+     existing JS controls/popups paint over the native picture
+     unchanged. A freeze ImageView sits between the two and
+     holds the last frame while JS swaps streams/rects. */
+  private var exoPlayer: ExoPlayer? = null
+  private var playerView: PlayerView? = null
+  private var freezeView: ImageView? = null
+  private var freezeBitmap: Bitmap? = null
+  private var nativeLoaded = false
+  private var nativeBufferPref = ""
+  private var nativeMaxHeight = 0
+  private var nativeMaxBitrateKbps = 0
+  private var nativeExactHeight = 0
+  private var exactOverrideApplied = false
+  private var nativeRect: Rect? = null
+  private var nativeResizeMode = 0
+  private var nativeVideoWidth = 0
+  private var nativeVideoHeight = 0
+  private var ensuringNativeViews = false
+
+  /**
+   * Put PlayerView + freeze view directly under the WebView.
+   * At onWebViewCreate the WebView may not be attached yet
+   * (Rust sets the content view), so this is retried on attach
+   * and on every native call that needs the views. A parent
+   * that is not a FrameLayout gets wrapped in one, keeping the
+   * WebView's old layout params on the wrapper.
+   */
+  private fun ensureNativeViews(): Boolean {
+    if (ensuringNativeViews) return playerView?.parent != null
+    val webView = mainWebView ?: return false
+    if (playerView?.parent != null && freezeView?.parent != null &&
+      playerView?.parent === webView.parent
+    ) {
+      return true
+    }
+    var parent = webView.parent as? ViewGroup ?: return false
+    ensuringNativeViews = true
+    try {
+      if (parent !is FrameLayout) {
+        val index = parent.indexOfChild(webView).coerceAtLeast(0)
+        val oldParams = webView.layoutParams
+        parent.removeView(webView)
+        val container = FrameLayout(this).apply {
+          setBackgroundColor(Color.rgb(12, 10, 14))
+        }
+        parent.addView(
+          container, index,
+          oldParams ?: ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT))
+        container.addView(
+          webView,
+          FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT))
+        parent = container
+      }
+      val pv = playerView ?: PlayerView(this).apply {
+        useController = false
+        setBackgroundColor(Color.BLACK)
+        setShutterBackgroundColor(Color.BLACK)
+        visibility = View.GONE
+        isClickable = false
+        isFocusable = false
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+      }
+      playerView = pv
+      val fv = freezeView ?: ImageView(this).apply {
+        scaleType = ImageView.ScaleType.FIT_XY
+        setBackgroundColor(Color.BLACK)
+        visibility = View.GONE
+        isClickable = false
+        isFocusable = false
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+      }
+      freezeView = fv
+      (pv.parent as? ViewGroup)?.removeView(pv)
+      (fv.parent as? ViewGroup)?.removeView(fv)
+      val webIndex = parent.indexOfChild(webView).coerceAtLeast(0)
+      parent.addView(
+        pv, webIndex,
+        FrameLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT,
+          ViewGroup.LayoutParams.MATCH_PARENT))
+      parent.addView(
+        fv, webIndex + 1,
+        FrameLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT,
+          ViewGroup.LayoutParams.MATCH_PARENT))
+      // Hole-punch: the page paints its own background everywhere
+      // except the video rect; the dark decor behind stops any
+      // white flash before first paint.
+      webView.setBackgroundColor(Color.TRANSPARENT)
+      exoPlayer?.let { if (pv.player !== it) pv.player = it }
+      applyNativeRect()
+      // Parent may not be laid out yet on the first call, which
+      // would make the window-offset maths below read 0.
+      pv.post { applyNativeRect() }
+      return true
+    } catch (_: Exception) {
+      return false
+    } finally {
+      ensuringNativeViews = false
+    }
+  }
+
+  /** Position PlayerView + freeze view at the JS rect. The rect
+   *  is in window coords; margins are relative to the parent,
+   *  so subtract the parent's own window position. */
+  private fun applyNativeRect() {
+    val pv = playerView ?: return
+    pv.resizeMode = when (nativeResizeMode) {
+      1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+      2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+      else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+    }
+    val rect = nativeRect ?: return
+    val parent = pv.parent as? View ?: return
+    val loc = IntArray(2)
+    parent.getLocationInWindow(loc)
+    val width = rect.width().coerceAtLeast(1)
+    val height = rect.height().coerceAtLeast(1)
+    pv.layoutParams = FrameLayout.LayoutParams(width, height).apply {
+      leftMargin = rect.left - loc[0]
+      topMargin = rect.top - loc[1]
+    }
+    freezeView?.layoutParams = FrameLayout.LayoutParams(width, height).apply {
+      leftMargin = rect.left - loc[0]
+      topMargin = rect.top - loc[1]
+    }
+  }
+
+  private fun buildNativePlayer(bufferPref: String): ExoPlayer {
+    val (minBufferMs, maxBufferMs) = when (bufferPref) {
+      "low" -> 15_000 to 30_000
+      "high" -> 60_000 to 120_000
+      else -> 30_000 to 60_000
+    }
+    val loadControl = DefaultLoadControl.Builder()
+      .setBufferDurationsMs(minBufferMs, maxBufferMs, 2_500, 5_000)
+      .build()
+    val audioAttributes = AudioAttributes.Builder()
+      .setUsage(C.USAGE_MEDIA)
+      .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+      .build()
+    val player = ExoPlayer.Builder(this)
+      .setTrackSelector(DefaultTrackSelector(this))
+      .setLoadControl(loadControl)
+      .setAudioAttributes(audioAttributes, true)
+      .setHandleAudioBecomingNoisy(true)
+      .build()
+    player.addListener(nativeListener)
+    return player
+  }
+
+  private fun nativePlayInternal(
+    url: String, kind: String, clearKeyJwk: ByteArray?, isLive: Boolean,
+    maxHeight: Int, maxBitrateKbps: Int, exactHeight: Int,
+    startPosSec: Double, speed: Float, volume: Float,
+    muted: Boolean, bufferPref: String
+  ) {
+    try {
+      ensureNativeViews()
+      val pref = when (bufferPref.lowercase()) {
+        "low" -> "low"
+        "high" -> "high"
+        else -> "balanced"
+      }
+      // LoadControl is build-time only: a changed buffer
+      // preference rebuilds the player, keeping the PlayerView.
+      if (exoPlayer == null || pref != nativeBufferPref) {
+        exoPlayer?.release()
+        exoPlayer = buildNativePlayer(pref)
+        nativeBufferPref = pref
+        playerView?.player = exoPlayer
+      }
+      val player = exoPlayer ?: return
+      nativeMaxHeight = maxHeight
+      nativeMaxBitrateKbps = maxBitrateKbps
+      nativeExactHeight = exactHeight
+      exactOverrideApplied = false
+      nativeVideoWidth = 0
+      nativeVideoHeight = 0
+      // Freeze frame stays up until JS clears it on first frame
+      // (server switch must not flash black during native load).
+
+      val mimeType = when (kind.lowercase()) {
+        "hls" -> MimeTypes.APPLICATION_M3U8
+        "dash" -> MimeTypes.APPLICATION_MPD
+        "mp4" -> MimeTypes.VIDEO_MP4
+        // ts/other: no mime type, let the extractor sniff.
+        else -> null
+      }
+      val itemBuilder = MediaItem.Builder().setUri(url)
+      if (mimeType != null) itemBuilder.setMimeType(mimeType)
+      if (isLive) {
+        val targetOffsetMs = when (pref) {
+          "low" -> 10_000L
+          "high" -> 30_000L
+          else -> 16_000L
+        }
+        itemBuilder.setLiveConfiguration(
+          MediaItem.LiveConfiguration.Builder()
+            .setTargetOffsetMs(targetOffsetMs)
+            .setMinOffsetMs(6_000L)
+            .setMaxOffsetMs(45_000L)
+            // No catch-up chase (standing rule): playback speed
+            // stays exactly what the user picked.
+            .setMinPlaybackSpeed(1.0f)
+            .setMaxPlaybackSpeed(1.0f)
+            .build())
+      }
+      if (clearKeyJwk != null) {
+        itemBuilder.setDrmConfiguration(
+          MediaItem.DrmConfiguration.Builder(C.CLEARKEY_UUID)
+            .setMultiSession(false)
+            .build())
+      }
+      val factory = DefaultMediaSourceFactory(this)
+      if (clearKeyJwk != null) {
+        factory.setDrmSessionManagerProvider {
+          DefaultDrmSessionManager.Builder()
+            .setUuidAndExoMediaDrmProvider(
+              C.CLEARKEY_UUID, FrameworkMediaDrm.DEFAULT_PROVIDER)
+            .setMultiSession(false)
+            .build(LocalMediaDrmCallback(clearKeyJwk))
+        }
+      }
+      player.setMediaSource(
+        factory.createMediaSource(itemBuilder.build()),
+        if (startPosSec > 0) (startPosSec * 1000).toLong() else C.TIME_UNSET)
+      // Cap applies from the first segment; an exact-height
+      // override is added when tracks arrive (see listener).
+      applyNativeQuality()
+      player.setPlaybackSpeed(if (speed > 0f) speed else 1.0f)
+      player.volume = if (muted) 0f else volume.coerceIn(0f, 1f)
+      nativeLoaded = true
+      playerView?.visibility = View.VISIBLE
+      applyNativeRect()
+      player.prepare()
+      player.playWhenReady = true
+      startNativeTicker()
+      sendNativeState()
+    } catch (e: Exception) {
+      // Class name only: exception messages can carry the URL.
+      nativeLoaded = false
+      stopNativeTicker()
+      sendNativeEvent(
+        JSONObject()
+          .put("type", "error")
+          .put("code", "native")
+          .put("message", e.javaClass.simpleName))
+    }
+  }
+
+  private fun nativeStopInternal() {
+    stopNativeTicker()
+    nativeLoaded = false
+    exoPlayer?.stop()
+    exoPlayer?.clearMediaItems()
+    playerView?.visibility = View.GONE
+    clearNativeFreeze()
+  }
+
+  private fun releaseNativePlayer() {
+    stopNativeTicker()
+    nativeLoaded = false
+    try {
+      playerView?.player = null
+    } catch (_: Exception) {}
+    exoPlayer?.release()
+    exoPlayer = null
+    clearNativeFreeze()
+  }
+
+  /**
+   * Quality caps / exact pick. 0 = no cap. Exact height picks
+   * the track at that height (closest at or below, else the
+   * lowest) once tracks are known; until then it acts as a
+   * max-height constraint so the first segments are not huge.
+   */
+  private fun applyNativeQuality() {
+    val player = exoPlayer ?: return
+    val builder = TrackSelectionParameters.DEFAULT.buildUpon()
+    if (nativeMaxBitrateKbps > 0) {
+      builder.setMaxVideoBitrate(nativeMaxBitrateKbps * 1000)
+    }
+    if (nativeExactHeight > 0) {
+      var bestGroup: Tracks.Group? = null
+      var bestIndex = -1
+      var bestHeight = -1
+      var bestBitrate = -1
+      var minGroup: Tracks.Group? = null
+      var minIndex = -1
+      var minHeight = Int.MAX_VALUE
+      for (group in player.currentTracks.groups) {
+        if (group.type != C.TRACK_TYPE_VIDEO) continue
+        for (i in 0 until group.length) {
+          val format = group.getTrackFormat(i)
+          val height = format.height
+          if (height <= 0) continue
+          if (height < minHeight) {
+            minHeight = height
+            minGroup = group
+            minIndex = i
+          }
+          if (height <= nativeExactHeight &&
+            (height > bestHeight ||
+              (height == bestHeight && format.bitrate > bestBitrate))
+          ) {
+            bestHeight = height
+            bestBitrate = format.bitrate
+            bestGroup = group
+            bestIndex = i
+          }
+        }
+      }
+      val chosenGroup = bestGroup ?: minGroup
+      val chosenIndex = if (bestGroup != null) bestIndex else minIndex
+      if (chosenGroup != null && chosenIndex >= 0) {
+        builder.addOverride(
+          TrackSelectionOverride(chosenGroup.mediaTrackGroup, chosenIndex))
+        exactOverrideApplied = true
+      } else {
+        builder.setMaxVideoSize(Int.MAX_VALUE, nativeExactHeight)
+      }
+    } else if (nativeMaxHeight > 0) {
+      builder.setMaxVideoSize(Int.MAX_VALUE, nativeMaxHeight)
+    }
+    player.trackSelectionParameters = builder.build()
+  }
+
+  private val nativeListener = object : Player.Listener {
+    override fun onPlaybackStateChanged(playbackState: Int) {
+      sendNativeState()
+      if (playbackState == Player.STATE_ENDED) {
+        sendNativeEvent(JSONObject().put("type", "ended"))
+      }
+    }
+
+    override fun onIsPlayingChanged(isPlaying: Boolean) {
+      sendNativeState()
+    }
+
+    override fun onPlayerError(error: PlaybackException) {
+      nativeLoaded = false
+      stopNativeTicker()
+      sendNativeEvent(
+        JSONObject()
+          .put("type", "error")
+          .put("code", error.errorCodeName)
+          .put("message", error.message ?: error.errorCodeName))
+      sendNativeState()
+    }
+
+    override fun onTracksChanged(tracks: Tracks) {
+      if (nativeExactHeight > 0 && !exactOverrideApplied) {
+        applyNativeQuality()
+      }
+      sendNativeState()
+    }
+
+    override fun onVideoSizeChanged(videoSize: VideoSize) {
+      nativeVideoWidth = videoSize.width
+      nativeVideoHeight = videoSize.height
+      sendNativeState()
+    }
+
+    override fun onRenderedFirstFrame() {
+      sendNativeEvent(JSONObject().put("type", "firstFrame"))
+      sendNativeState()
+    }
+  }
+
+  private val nativeTicker = object : Runnable {
+    override fun run() {
+      if (!nativeLoaded) return
+      sendNativeState()
+      mainHandler.postDelayed(this, 500)
+    }
+  }
+
+  private fun startNativeTicker() {
+    mainHandler.removeCallbacks(nativeTicker)
+    mainHandler.postDelayed(nativeTicker, 500)
+  }
+
+  private fun stopNativeTicker() {
+    mainHandler.removeCallbacks(nativeTicker)
+  }
+
+  private fun sendNativeEvent(event: JSONObject) {
+    val webView = mainWebView ?: return
+    val json = event.toString()
+    webView.evaluateJavascript(
+      "window.__vertexNativeEvent && window.__vertexNativeEvent(" +
+        JSONObject.quote(json) + ")",
+      null)
+  }
+
+  private fun sendNativeState() {
+    val player = exoPlayer ?: return
+    val state = player.playbackState
+    val positionSec = player.currentPosition.coerceAtLeast(0L) / 1000.0
+    val durationMs = player.duration
+    val bufferedMs = player.bufferedPosition
+    val videoWidth =
+      if (nativeVideoWidth > 0) nativeVideoWidth else player.videoSize.width
+    val videoHeight =
+      if (nativeVideoHeight > 0) nativeVideoHeight else player.videoSize.height
+
+    val seen = HashSet<String>()
+    val levels = mutableListOf<Triple<Int, Int, Int>>()
+    var currentHeight = 0
+    var currentBitrate = 0
+    for (group in player.currentTracks.groups) {
+      if (group.type != C.TRACK_TYPE_VIDEO) continue
+      for (i in 0 until group.length) {
+        val format = group.getTrackFormat(i)
+        if (format.height > 0) {
+          val bitrate = format.bitrate.coerceAtLeast(0)
+          if (seen.add("${format.height}:$bitrate")) {
+            levels.add(Triple(format.height, bitrate, format.width.coerceAtLeast(0)))
+          }
+        }
+        if (group.isTrackSelected(i)) {
+          currentHeight = format.height.coerceAtLeast(0)
+          currentBitrate = format.bitrate.coerceAtLeast(0)
+        }
+      }
+    }
+    levels.sortWith(compareBy({ it.first }, { it.second }))
+    val levelsJson = JSONArray()
+    for ((height, bitrate, width) in levels) {
+      levelsJson.put(
+        JSONObject()
+          .put("height", height)
+          .put("bitrate", bitrate)
+          .put("width", width))
+    }
+    if (currentHeight == 0) currentHeight = videoHeight.coerceAtLeast(0)
+
+    sendNativeEvent(
+      JSONObject()
+        .put("type", "state")
+        // Intent, not isPlaying: buffering must not flip the JS
+        // play/pause icon while the user still wants playback.
+        .put(
+          "playing",
+          player.playWhenReady &&
+            state != Player.STATE_ENDED && state != Player.STATE_IDLE)
+        .put("buffering", state == Player.STATE_BUFFERING)
+        .put("ended", state == Player.STATE_ENDED)
+        .put("position", positionSec)
+        .put(
+          "duration",
+          if (durationMs == C.TIME_UNSET || durationMs <= 0) 0.0
+          else durationMs / 1000.0)
+        .put(
+          "buffered",
+          if (bufferedMs < 0) positionSec else bufferedMs / 1000.0)
+        .put("videoWidth", videoWidth.coerceAtLeast(0))
+        .put("videoHeight", videoHeight.coerceAtLeast(0))
+        .put("levels", levelsJson)
+        .put("currentHeight", currentHeight)
+        .put("currentBitrate", currentBitrate))
+  }
+
+  /**
+   * drmJson "" -> null (no DRM). ClearKey -> JWK bytes for
+   * LocalMediaDrmCallback. Anything else throws, which the
+   * bridge turns into a false return so JS falls back.
+   */
+  private fun parseClearKeyJwk(drmJson: String): ByteArray? {
+    if (drmJson.isBlank()) return null
+    val root = JSONObject(drmJson)
+    if (root.optString("scheme") != "clearkey") {
+      throw IllegalArgumentException("unsupported drm scheme")
+    }
+    val keysIn = root.getJSONArray("keys")
+    if (keysIn.length() == 0) throw IllegalArgumentException("no keys")
+    val keysOut = JSONArray()
+    for (i in 0 until keysIn.length()) {
+      val entry = keysIn.getJSONObject(i)
+      keysOut.put(
+        JSONObject()
+          .put("kty", "oct")
+          .put("k", base64Url(hexToBytes(entry.getString("key"))))
+          .put("kid", base64Url(hexToBytes(entry.getString("kid")))))
+    }
+    return JSONObject()
+      .put("keys", keysOut)
+      .put("type", "temporary")
+      .toString()
+      .toByteArray(Charsets.UTF_8)
+  }
+
+  private fun hexToBytes(hex: String): ByteArray {
+    val clean = hex.trim()
+    require(clean.length % 2 == 0) { "odd hex length" }
+    return ByteArray(clean.length / 2) { i ->
+      clean.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+    }
+  }
+
+  private fun base64Url(bytes: ByteArray): String =
+    Base64.encodeToString(
+      bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+
+  /** Hold the current native frame over the PlayerView while JS
+   *  swaps stream/rect, so the hole never flashes black. */
+  private fun nativeFreezeInternal() {
+    ensureNativeViews()
+    val pv = playerView ?: return
+    val surfaceView = pv.videoSurfaceView as? SurfaceView ?: return
+    if (surfaceView.width <= 0 || surfaceView.height <= 0) return
+    val surface = surfaceView.holder?.surface ?: return
+    if (!surface.isValid) return
+    val bitmap = try {
+      Bitmap.createBitmap(
+        surfaceView.width, surfaceView.height, Bitmap.Config.ARGB_8888)
+    } catch (_: OutOfMemoryError) {
+      return
+    }
+    try {
+      // Surface overload (API 24+, our minSdk): copies the
+      // composited video surface, secure content excluded.
+      PixelCopy.request(
+        surface, null, bitmap,
+        { result ->
+          if (result == PixelCopy.SUCCESS) {
+            val old = freezeBitmap
+            freezeBitmap = bitmap
+            freezeView?.setImageBitmap(bitmap)
+            freezeView?.visibility = View.VISIBLE
+            applyNativeRect()
+            if (old != null && old !== bitmap && !old.isRecycled) {
+              old.recycle()
+            }
+          } else {
+            bitmap.recycle()
+          }
+        },
+        mainHandler)
+    } catch (_: Exception) {
+      bitmap.recycle()
+    }
+  }
+
+  private fun clearNativeFreeze() {
+    freezeView?.visibility = View.GONE
+    freezeView?.setImageBitmap(null)
+    freezeBitmap?.let { if (!it.isRecycled) it.recycle() }
+    freezeBitmap = null
   }
 
   companion object {

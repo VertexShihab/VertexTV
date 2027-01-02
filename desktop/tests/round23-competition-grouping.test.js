@@ -56,10 +56,10 @@ test('league icon fixed size everywhere, never huge natural size', () => {
   assert.match(css, /\.score-comp-row \.score-league-badge\{min-width:26px;width:26px;height:26px/);
 });
 
-test('version stays 2.0.21', () => {
+test('version stays 2.0.22', () => {
   const conf = JSON.parse(fs.readFileSync(
     path.join(root, 'src-tauri/tauri.conf.json'), 'utf8').replace(/\r\n/g, '\n'));
-  assert.equal(conf.version, '2.0.21');
+  assert.equal(conf.version, '2.0.22');
 });
 
 test('schedule detail: date left, stacked crests, score right, W/L, bell upcoming', () => {

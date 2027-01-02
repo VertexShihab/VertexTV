@@ -3,9 +3,9 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
-test('mobile HLS Auto capped portrait 720 fullscreen 1080, manual lifts', () => {
+test('mobile HLS Auto capped 720p/2500kbps, manual lifts', () => {
   const js = read('src/player.js');
-  assert.match(js, /P\._miniCapLevel\(P\._fsOn \? 1080 : 720\)/);
+  assert.match(js, /P\._miniCapLevel\(720, 2500\)/);
   assert.match(js, /qualityPick != null \|\| P\.qualityPref !== 'auto'/);
   assert.match(js, /else P\._applyMobileQualityCap\(\);/);
 });

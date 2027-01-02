@@ -560,11 +560,12 @@
     if (img.complete && img.naturalWidth) done();
     else if (img.complete && img.src) { img.classList.add('img-broken'); done(); }
   }
+  var IMG_SELECTOR = 'img.mc-crest, img.hero-crest, img.logo, img.hl-thumb, img.t-logo, ' +
+    'img.wp-crest, img.ch-logo, .card img, .hl-card img';
   function enhanceImages(root) {
-    (root || document).querySelectorAll(
-      'img.mc-crest, img.hero-crest, img.logo, img.hl-thumb, img.t-logo, ' +
-      'img.wp-crest, img.ch-logo, .card img, .hl-card img'
-    ).forEach(imgFade);
+    root = root || document;
+    if (root.nodeType === 1 && root.matches && root.matches(IMG_SELECTOR)) imgFade(root);
+    if (root.querySelectorAll) root.querySelectorAll(IMG_SELECTOR).forEach(imgFade);
   }
 
   /* Page-enter + arrive cascade (styles-glass.css two layers).
@@ -1207,10 +1208,30 @@
   function boot() {
     enhanceImages(document);
     if (window.MutationObserver) {
+      // Scope to added nodes only. The old observer rescanned
+      // the whole retained document (every hidden tab, up to
+      // ~1,260 cards) 60 ms after ANY mutation — during
+      // playback that meant repeated full-document scans
+      // beside decode on low-end phones.
+      var pendingRoots = [];
       var imgTimer = 0;
-      new MutationObserver(function () {
+      new MutationObserver(function (mutations) {
+        mutations.forEach(function (m) {
+          m.addedNodes.forEach(function (n) {
+            if (n.nodeType !== 1) return;
+            if (n.id === 'player-root' || (n.closest && n.closest('#player-root'))) return;
+            pendingRoots.push(n);
+          });
+        });
+        if (!pendingRoots.length) return;
         clearTimeout(imgTimer);
-        imgTimer = setTimeout(function () { enhanceImages(document); }, 60);
+        imgTimer = setTimeout(function () {
+          var roots = pendingRoots;
+          pendingRoots = [];
+          roots.forEach(function (n) {
+            if (n.isConnected) enhanceImages(n);
+          });
+        }, 60);
       }).observe(document.body, { childList: true, subtree: true });
     }
     /* Offline chip: browser offline shows it; coming back online

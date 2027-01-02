@@ -25,11 +25,11 @@ test('mini picture tap expands, never pauses; button only', () => {
   assert.match(player, /Date\.now\(\) - P\._miniExpandAt < 400/);
 });
 
-test('mini auto quality caps at 720p, expand restores Auto', () => {
+test('mini auto quality caps at 480p/1200kbps, expand restores capped Auto', () => {
   assert.match(player, /P\._applyMiniQualityCap = function/);
-  assert.match(player, /h <= 720/);
+  assert.match(player, /P\._miniCapLevel\(480, 1200\)/);
   assert.match(player, /P\.hls\.autoLevelCapping = \(stall >= 0 && stall < cap\) \? stall : cap;/);
-  assert.match(player, /maxBitrate: \{ video: 2500 \}/);
+  assert.match(player, /Math\.min\(1200, P\._dashCapKbps/);
   assert.match(player, /maxBitrate: \{ video: -1 \}/);
   // Manual pick untouched; enter/exit/close/new-stream hooks.
   assert.match(player, /P\.qualityPick != null \|\| P\.qualityPref !== 'auto'\) return;/);
@@ -37,12 +37,12 @@ test('mini auto quality caps at 720p, expand restores Auto', () => {
   assert.match(player, /P\._miniExpandAt = Date\.now\(\);[^\n]*\n\s*P\._liftMiniQualityCap\(\);/);
   assert.match(player, /if \(P\.mini \|\| P\._pipMode\) P\._applyMiniQualityCap\(\);/);
   // Stall-cap lift must not uncap the mini.
-  assert.match(player, /if \(P\.mini \|\| P\._pipMode\) P\._applyMiniQualityCap\(\); \/\/ mini\/PiP cap outlives/);
+  assert.match(player, /if \(P\._isMobile\(\)\) P\._applyMobileQualityCap\(\);/);
 });
 
 test('mini skips hidden-chrome paints and wake churn', () => {
-  assert.match(player, /if \(!P\.mini && !P\._pipMode\) \{\s*\n\s*P\._schedulePaintTime\(\);/);
-  assert.match(player, /v\.addEventListener\('progress', \(\) => \{ if \(!P\.mini && !P\._pipMode\) P\._paintBuffer\(\); \}\);/);
+  assert.match(player, /if \(!P\.mini && !P\._pipMode && !\(P\._isMobile\(\) && !P\._fsOn\)\) \{\s*\n\s*P\._schedulePaintTime\(\);/);
+  assert.match(player, /v\.addEventListener\('progress', \(\) => \{ if \(!P\.mini && !P\._pipMode && !\(P\._isMobile\(\) && !P\._fsOn\)\) P\._paintBuffer\(\); \}\);/);
   assert.match(player, /if \(P\.mini && !miniDrag\) return;/);
   assert.match(player, /Mini has no chrome to hide[\s\S]*?if \(P\.mini\) \{/);
 });

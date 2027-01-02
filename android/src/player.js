@@ -326,7 +326,7 @@
     ctx: null,            // { title, sub, isLive, streams, streamIndex }
     levels: null,
     qualityPick: null,    // null = auto, else level index
-    qualityPref: 'auto',  // app setting: auto | 1080 | 720 | 480
+    qualityPref: '480',   // app setting: auto | 1080 | 720 | 480 (phone default 480)
     forceLow: false,      // app setting
     speed: prefs().speed || 1,
     aspectRatio: normAspect(prefs().aspectRatio),
@@ -403,6 +403,25 @@
     _stopping: false,      // intentional teardown: ignore <video> errors
     bufferPref: 'balanced', // Settings buffer size (see BUFFER_PRESETS)
     _attachSeq: 0,         // bumped per attach + teardown: stale vendor-load continuations abort
+    // Native Media3 engine (Android, window.VertexNative.native*):
+    // same chrome/UI, only the engine + surface are native. The
+    // <video> element stays for layout/touch and is shimmed to
+    // report native state while _nativeActive (see _attachNative).
+    _nativeActive: false,  // native engine owns playback right now
+    _nativeState: null,    // last native state event + intent fields
+    _nativeLoad: null,     // { url, kind, drm, gen } of the native load (error fallback)
+    _nativeFailedGen: -1,  // gen whose native load errored pre-frame: WebView engine only
+    _nativeSurfaceAlive: false, // native player exists (paused/hidden counts) until nativeStop
+    _nativeFreezeOn: false,     // native freeze frame is up (Kotlin ImageView)
+    _nativeSuppressFreeze: false, // new open(): never freeze the previous match
+    _nativeCloseStop: false,    // close() asked _stopPlayback for a final nativeStop
+    _nativeShimInstalled: false,
+    _nativeRectRaf: 0,     // rect-sync rAF handle (0 = loop stopped)
+    _nativeRectKey: '',    // last rect+mode sent to nativeSetRect
+    _nativeRectPrev: null, // last rect sent (1px dedupe)
+    _nativeVisible: null,  // last nativeSetVisible value sent
+    _nativeQualityKey: '', // last quality args sent (bridge dedupe)
+    _nativeLiveOffset: null, // learned live-edge offset (duration - position at the edge)
     _mediaPosAt: 0,        // Date.now() of the last mediaSession position sync (1 s throttle)
     _mediaPosKey: null,    // last position state sent (dedupe identical states)
     _zapDigits: '',        // channel number being typed ('' = none)
@@ -651,6 +670,17 @@
   // DRM frames may refuse capture (drawImage throws / black) —
   // then the old black + spinner stands, never a broken overlay.
   P._captureFreeze = function () {
+    // Native engine: the frame lives in the Media3 surface, not
+    // the <video> element — Kotlin snapshots it into an ImageView
+    // between the surface and the WebView (same z-order contract
+    // as the canvas: above the picture, below chrome/spinner).
+    if (P._nativeActive) {
+      if (P._nativeSuppressFreeze) { P._nativeSuppressFreeze = false; return false; }
+      const b = P._nativeBridge();
+      if (!b || typeof b.nativeFreeze !== 'function') return false;
+      try { b.nativeFreeze(); P._nativeFreezeOn = true; return true; }
+      catch (_) { return false; }
+    }
     const c = els.freeze;
     const v = els.video;
     if (!c || typeof c.getContext !== 'function') return false;
@@ -687,6 +717,14 @@
 
   P._clearFreeze = function () {
     if (els.freeze) els.freeze.hidden = true;
+    // Native freeze clears through the bridge even after a
+    // fallback to the WebView engine (the ImageView still fronts
+    // the element until the new engine's first frame).
+    P._nativeFreezeOn = false;
+    const b = P._nativeBridge();
+    if (b && typeof b.nativeClearFreeze === 'function') {
+      try { b.nativeClearFreeze(); } catch (_) { /* best-effort */ }
+    }
   };
 
   // First frame of the CURRENT load arrived: stamp it (failover
@@ -694,7 +732,7 @@
   // freeze frame on the next paint so no black flash slips between.
   P._noteFirstFrame = function () {
     if (!P._loadFirstFrameAt) P._loadFirstFrameAt = performance.now();
-    if (els.freeze && !els.freeze.hidden) {
+    if ((els.freeze && !els.freeze.hidden) || P._nativeFreezeOn) {
       if (typeof requestAnimationFrame === 'function') {
         requestAnimationFrame(() => requestAnimationFrame(() => P._clearFreeze()));
       } else P._clearFreeze();
@@ -789,6 +827,7 @@
     P._manualPick = false;
     P._autoPickLateDone = false;
     P._clearFreeze(); // new match/channel: never front it with the old picture
+    P._nativeSuppressFreeze = true; // _loadStream must not re-freeze the old match
     P._failoverTried = new Set();
     P.qualityPick = null;
     P._tpSamples = [];
@@ -906,6 +945,10 @@
       els.root.classList.remove('m-native-fs');
       try { window.VertexNative.setPlayerFullscreen(false); } catch (_) {}
     }
+    // Final stop: _stopPlayback alone only pauses the native
+    // engine (server switch keeps surface + freeze); close is
+    // the one path that releases it (nativeStop).
+    P._nativeCloseStop = true;
     P._stopPlayback();
     P._clearFreeze();
     P._resetRecovery();
@@ -942,7 +985,11 @@
     clearTimeout(P._stallTimer);
     P._stopWatchdog();
     P._setStage(null);
-    els.video.pause();
+    els.video.pause(); // native shim: nativePause, surface + freeze kept for the switch
+    if (P._nativeCloseStop) {
+      P._nativeCloseStop = false;
+      P._nativeFinalStop();
+    }
     if (P.hls) { try { P.hls.destroy(); } catch { /* ignore */ } P.hls = null; }
     if (P.dash) { try { P.dash.reset(); } catch { /* ignore */ } P.dash = null; }
     if (P.mpegts) { try { P.mpegts.destroy(); } catch { /* ignore */ } P.mpegts = null; }
@@ -1523,6 +1570,7 @@
     try {
       if (P.hls && typeof P.hls.bandwidthEstimate === 'number') t = P.hls.bandwidthEstimate;
       else if (P.dash && typeof P.dash.getAverageThroughput === 'function') t = P.dash.getAverageThroughput('video');
+      else if (P._nativeActive && P._nativeState && P._nativeState.currentBitrate > 10000) t = P._nativeState.currentBitrate;
     } catch (_) { /* estimate is best-effort */ }
     if (isFinite(t) && t > 0) {
       P._tpSamples.push(t);
@@ -1543,7 +1591,10 @@
     // live seekbar repaints here too: the DVR window slides (and
     // can grow past the seekable minimum) while paused.
     if (P._behindLive) P._paintBehindLive();
-    if (P.ctx && P.ctx.isLive && !P.scrubbing) P._paintTime();
+    // Mobile portrait/mini/PiP has no visible seekbar: skip the
+    // 2 s repaint there (same gate as timeupdate).
+    const seekHidden = P._isMobile() && !P._fsOn;
+    if (P.ctx && P.ctx.isLive && !P.scrubbing && !seekHidden) P._paintTime();
     // `ended` on a live stream is the same dead-stream state as the
     // EOF self-pause (mpegts.js sets both as the buffer drains) —
     // it must reach the backstop below, not early-return past it.
@@ -1608,7 +1659,7 @@
       if (P._diag && P._diag.tFirstFrame
         && !P._recoverActive && !P._loadInFlight && !P._errorVisible) {
         if (!P._watchLowRsSince) P._watchLowRsSince = now;
-        else if (now - P._watchLowRsSince > (P.dash ? 6000 : (P._isMobile() ? 10000 : 20000))) {
+        else if (now - P._watchLowRsSince > ((P.dash || P._nativeActive) ? 6000 : (P._isMobile() ? 10000 : 20000))) {
           P._watchLowRsSince = now;
           P._watchdogTrip(now);
         }
@@ -1677,7 +1728,7 @@
       // realtime and will stall — drop the cap now instead of
       // waiting for the frozen-playhead ladder. A dropped cap
       // lifts one rung after 90 s with cushion over 15 s.
-      if (P.dash && P.ctx && P.ctx.isLive && P._diag && P._diag.tFirstFrame
+      if ((P.dash || P._nativeActive) && P.ctx && P.ctx.isLive && P._diag && P._diag.tFirstFrame
           && now - P._diag.tFirstFrame > 15000 && bufLen) {
         const cushion = buf - t;
         if (cushion < 6) {
@@ -1703,7 +1754,7 @@
       // accumulate into an error card over live playback.
       return;
     }
-    if (now - P._watchLastAdvance <= (P.dash ? 6000 : 10000)) return;
+    if (now - P._watchLastAdvance <= ((P.dash || P._nativeActive) ? 6000 : 10000)) return;
     // No progress for > 10 s. While a recovery/load is in flight the
     // stall timer owns escalation — except as a backstop: an acted
     // recovery or a load that produced no progress for 25 s at
@@ -1759,7 +1810,7 @@
       // chance instead of being discarded by a seek.
       const dropped = P._dropOneLevel() || P._capAutoOneLevel() || P._dropDashCap();
       if (!dropped) P._toast('Buffering…');
-      P._armStallTimer(P.dash ? 10000 : 20000);
+      P._armStallTimer((P.dash || P._nativeActive) ? 10000 : 20000);
     } else if (P._watchTrips === 2) {
       // No catch-up (user rule): a buffering stall resumes at 1x
       // from the stopped point, however far behind live it now
@@ -1786,7 +1837,7 @@
         P._paintTime();
       }
       P._toast('Buffering…');
-      P._armStallTimer(P.dash ? 10000 : 20000);
+      P._armStallTimer((P.dash || P._nativeActive) ? 10000 : 20000);
     } else {
       // Third trip: escalate through the shared ladder so a
       // framed stall refreshes the SAME server once (fresh
@@ -1807,7 +1858,23 @@
     P._dashLowCushionSince = 0;
   };
   P._dropDashCap = function () {
-    if (!P.dash || P.qualityPick != null) return false;
+    if ((!P.dash && !P._nativeActive) || P.qualityPick != null) return false;
+    if (P._nativeActive) {
+      // Native Auto reuses the same kbps ladder; the mini/PiP
+      // ceiling is the effective cap, so a drop must go below it.
+      const ceiling = (P.mini || P._pipMode) ? 1200 : 2500;
+      const cur = Math.min(P._dashCapKbps || ceiling, ceiling);
+      const nextN = cur > 1500 ? 1500 : (cur > 800 ? 800 : (cur > 400 ? 400 : 0));
+      if (!nextN) return false;
+      P._dashCapKbps = nextN;
+      P._dashCapAt = performance.now();
+      P._nativeSendQuality({
+        maxHeight: (P.mini || P._pipMode) ? 480 : 720,
+        maxBitrateKbps: nextN, exactHeight: 0,
+      });
+      P._toast('Dropped quality \u2014 connection is slow');
+      return true;
+    }
     const next = P._dashCapKbps > 1500 ? 1500
       : (P._dashCapKbps > 800 ? 800 : (P._dashCapKbps > 400 ? 400 : 0));
     if (!next) return false;
@@ -1821,15 +1888,25 @@
   // the low-cushion guard and the waiting handler. 20 s cooldown
   // so one bad patch drops one rung, not the whole ladder.
   P._dashEarlyDrop = function (now) {
-    if (!P.dash || P.qualityPick != null) return false;
+    if ((!P.dash && !P._nativeActive) || P.qualityPick != null) return false;
     if (P._dashCapAt && now - P._dashCapAt < 20000) return false;
     return P._dropDashCap();
   };
   P._liftDashCap = function (now) {
-    if (!P.dash || P.qualityPick != null || P._dashCapKbps >= 2500) return false;
-    const next = P._dashCapKbps < 800 ? 800 : (P._dashCapKbps < 1500 ? 1500 : 2500);
+    // Mini/PiP decode cap (1200) outlives the stall cap lift.
+    const ceiling = (P._isMobile() && (P.mini || P._pipMode)) ? 1200 : 2500;
+    if ((!P.dash && !P._nativeActive) || P.qualityPick != null || P._dashCapKbps >= ceiling) return false;
+    const next = Math.min(ceiling,
+      P._dashCapKbps < 800 ? 800 : (P._dashCapKbps < 1500 ? 1500 : 2500));
     P._dashCapKbps = next;
     P._dashCapAt = now;
+    if (P._nativeActive) {
+      P._nativeSendQuality({
+        maxHeight: (P.mini || P._pipMode) ? 480 : 720,
+        maxBitrateKbps: next, exactHeight: 0,
+      });
+      return true;
+    }
     try { P.dash.updateSettings({ streaming: { abr: { maxBitrate: { video: next } } } }); } catch (_) { return false; }
     return true;
   };
@@ -1839,13 +1916,13 @@
   // 10 s (PC) / 20 s (Android) of frozen picture before any
   // downswitch. Playhead advance cancels it.
   P._dashWaitingDrop = function () {
-    if (!P.dash || P.qualityPick != null || P._userPaused || !P._framedThisLoad()) return;
+    if ((!P.dash && !P._nativeActive) || P.qualityPick != null || P._userPaused || !P._framedThisLoad()) return;
     const dash = P.dash;
     const gen = P._gen;
     const t0 = els.video.currentTime || 0;
     clearTimeout(P._dashWaitTimer);
     P._dashWaitTimer = setTimeout(() => {
-      if (P.dash !== dash || gen !== P._gen || P._userPaused) return;
+      if ((dash && P.dash !== dash) || gen !== P._gen || P._userPaused) return;
       if ((els.video.currentTime || 0) > t0 + 0.25) return;
       P._dashEarlyDrop(performance.now());
     }, 3000);
@@ -1878,7 +1955,10 @@
     P._autoCapAt = 0;
     P._autoCapLevel = -1;
     if (P.hls) { try { P.hls.autoLevelCapping = -1; } catch (_) { /* ignore */ } }
-    if (P.mini || P._pipMode) P._applyMiniQualityCap(); // mini/PiP cap outlives the stall cap
+    // Mobile decode cap outlives the stall cap on every surface
+    // (portrait/fullscreen 720p, mini/PiP 480p), not only mini.
+    if (P._isMobile()) P._applyMobileQualityCap();
+    else if (P.mini || P._pipMode) P._applyMiniQualityCap();
   };
 
   // Legacy name, new contract: NEVER seek to the live edge.
@@ -1949,6 +2029,9 @@
     else if (P.qualityPref && P.qualityPref !== 'auto') {
       const want = parseInt(P.qualityPref, 10);
       f = h === want ? 0.78 : h && h < want ? 0.94 : h > want ? 1.08 : 0.97;
+    } else if (P._isMobile()) {
+      // Same mobile Auto order as the race: HD before FHD.
+      f = h === 720 ? 0.88 : h && h <= 480 ? 0.94 : h > 1080 ? 1.2 : h >= 1080 ? 1.08 : 0.97;
     } else if (h >= 1080) f = 0.88;
     else if (h === 720) f = 0.94;
     else if (h && h <= 480) f = 1;
@@ -2148,6 +2231,19 @@
     // `resolved.drm` (when present) is the ClearKey material parsed
     // out of the stream URL — per-stream, memory only, never logged.
     const kind = (resolved.kind || '').toLowerCase();
+    // Native Media3 engine (Android only): same chrome/UI, the
+    // surface sits behind the WebView hole (body.native-player).
+    // A refused nativePlay falls through to the WebView engine
+    // for this load; a pre-frame native error does the same via
+    // _nativeOnError (flagged per gen so it cannot loop).
+    if (P._nativeAvailable() && P._nativeFailedGen !== gen) {
+      const attached = await P._attachNative(url, gen, kind || 'hls', resolved.drm);
+      if (attached) return;
+    } else if (P._nativeActive || P._nativeSurfaceAlive) {
+      // WebView engine takes over: pause + hide the native
+      // surface (freeze stays up) and unshim the element.
+      P._nativeDeactivateForWebview();
+    }
     // Awaited: the attach step lazy-loads its vendor engine first
     // (window.__loadVendor), and _loadStream must not report "loaded"
     // before the engine exists — recovery handlers and tests alike
@@ -2252,8 +2348,17 @@
         // jitter buffered. Keep the preset cushion (balanced 16 s)
         // like native players; first frame is still one segment.
         hlsConfig.liveSyncDuration = Math.max(hlsConfig.liveSyncDuration || 16, 14);
-        hlsConfig.maxBufferLength = Math.max(hlsConfig.maxBufferLength || 60, 30);
-        hlsConfig.maxMaxBufferLength = Math.max(hlsConfig.maxMaxBufferLength || 120, 60);
+        // Low-end memory (2027-01-02 lag): balanced held 60 s /
+        // 90 MB of MSE buffer in the WebView; on a low-RAM phone
+        // that is GC + eviction churn beside decode. 30 s ahead
+        // of a 14-16 s live offset is still a deep cushion.
+        hlsConfig.maxBufferLength = Math.min(hlsConfig.maxBufferLength || 30, 30);
+        hlsConfig.maxMaxBufferLength = Math.min(hlsConfig.maxMaxBufferLength || 60, 60);
+        hlsConfig.maxBufferSize = Math.min(hlsConfig.maxBufferSize || 30 * 1000 * 1000, 30 * 1000 * 1000);
+        // 300 s back-buffer attempted ~93 MB retention at
+        // 2.5 Mbps; 90 s still covers DVR seek-back (hls.js
+        // re-loads older fragments from the playlist window).
+        hlsConfig.backBufferLength = Math.min(hlsConfig.backBufferLength || 90, 90);
         hlsConfig.capLevelToPlayerSize = false; // rotate must not re-cap ABR
       }
       const hls = new Hls(hlsConfig);
@@ -2264,8 +2369,13 @@
       const growBuffer = () => {
         try {
           const preset = BUFFER_PRESETS[P._bufferPref()].hls;
-          hls.config.maxBufferLength = preset.maxBufferLength;
-          hls.config.maxMaxBufferLength = preset.maxMaxBufferLength;
+          // Mobile keeps the low-end cap after first frame too;
+          // growing back to 60/120 s undid the attach-time cap.
+          const mobileCap = P._isMobile() && P.qualityPref === 'auto' && !P.forceLow;
+          hls.config.maxBufferLength = mobileCap
+            ? Math.min(preset.maxBufferLength, 30) : preset.maxBufferLength;
+          hls.config.maxMaxBufferLength = mobileCap
+            ? Math.min(preset.maxMaxBufferLength, 60) : preset.maxMaxBufferLength;
         } catch (_) {}
         v.removeEventListener('playing', growBuffer);
       };
@@ -2400,8 +2510,12 @@
           streaming: {
             delay: { liveDelay: preset.liveDelay }, // cushion like native (2026-12-24)
             buffer: {
-              bufferTimeAtTopQuality: preset.bufferTimeAtTopQuality,
-              bufferTimeDefault: preset.bufferTimeDefault,
+              // Mobile low-end: 60/90 s of MSE buffer is RAM/GC
+              // churn beside WebView decode; 30/45 s still cushions.
+              bufferTimeAtTopQuality: P._isMobile()
+                ? Math.min(preset.bufferTimeAtTopQuality, 45) : preset.bufferTimeAtTopQuality,
+              bufferTimeDefault: P._isMobile()
+                ? Math.min(preset.bufferTimeDefault, 30) : preset.bufferTimeDefault,
               // Switch ABR rung at a segment boundary without waiting for
               // the current buffer to drain; freeze-prone live streams
               // otherwise keep the old (too high) rung until a stall.
@@ -2417,7 +2531,8 @@
               // than realtime and the buffer never builds (Tapmad
               // HLS, lower rung + conservative ABR, played fine).
               // Manual quality pick / non-Auto pref lifts the cap.
-              maxBitrate: { video: (P.qualityPref === 'auto' && P.qualityPick == null) ? 2500 : -1, audio: -1 },
+              maxBitrate: { video: (P.qualityPref === 'auto' && P.qualityPick == null)
+                ? ((P._isMobile() && (P.mini || P._pipMode)) ? 1200 : 2500) : -1, audio: -1 },
               throughput: {
                 // 0.7 = LivXow bandwidthFraction. Dead-time latency
                 // OFF: dash.js defaults it on, which excludes the
@@ -2461,6 +2576,7 @@
       if (P._diag && !P._diag.tManifest) P._diag.tManifest = performance.now();
       P.levels = P._dashLevels(player);
       P._applyQualityPref();
+      P._applyMobileQualityCap(); // mini/PiP entered during load still caps
       P._renderMenu();
       // Spinner stays with the stage text until the first frame
       // actually plays (Shihab 2026-12-26) — an initialized
@@ -2544,8 +2660,15 @@
     // disabling it is a known mpegts.js stutter source, and the
     // stash size is the conservative knob that still attaches).
     const tsPreset = BUFFER_PRESETS[P._bufferPref()].mpegts;
-    const player = tsPreset
-      ? mpegts.createPlayer({ type: 'mpegts', isLive: !!P.ctx.isLive, url }, { ...tsPreset })
+    // Mobile: TS transmux in a worker, not on the UI thread
+    // beside decode/composite (low-end lag). The bundle falls
+    // back in-thread if Worker creation fails.
+    const tsConfig = P._isMobile()
+      ? { ...(tsPreset || {}), enableWorker: true, enableStashBuffer: true,
+          stashInitialSize: (tsPreset && tsPreset.stashInitialSize) || 256 * 1024 }
+      : tsPreset;
+    const player = tsConfig
+      ? mpegts.createPlayer({ type: 'mpegts', isLive: !!P.ctx.isLive, url }, { ...tsConfig })
       : mpegts.createPlayer({ type: 'mpegts', isLive: !!P.ctx.isLive, url });
     P.mpegts = player;
     P._enforceLiveRate();
@@ -2578,6 +2701,583 @@
     P._armStallTimer();
   };
 
+  /* ------------------------------ native Media3 engine (Android) ------------------------------
+     User order: native player, button position / player position /
+     popup UI ALL SAME, only the engine is native. So nothing here
+     paints chrome: the Media3 surface sits BEHIND the WebView and
+     body.native-player punches the hole (player-mobile.css), the
+     existing <video> element keeps its box, layout and touch
+     handlers, and a shim on that element reports native state to
+     every existing reader (watchdog, seekbar, badge, PiP sync,
+     timeshift, mediaSession). Native state events are turned
+     into the same synthetic DOM events the WebView engines fire
+     (playing / waiting / loadeddata / canplay / timeupdate /
+     progress / pause / seeked / ended), so spinner, stage,
+     recovery ladder and stall watchdog run unchanged.
+     Bridge: window.VertexNative.native* (MainActivity); events
+     arrive on window.__vertexNativeEvent(jsonString).
+     Desktop / mock / no bridge: _nativeAvailable() is false and
+     every path below is dead code — WebView engines unchanged. */
+
+  P._nativeBridge = function () {
+    try {
+      const b = window.VertexNative;
+      return (b && typeof b.nativePlay === 'function') ? b : null;
+    } catch (_) { return null; }
+  };
+
+  P._nativeAvailable = function () {
+    if (!P._isMobile()) return false;
+    const b = P._nativeBridge();
+    if (!b) return false;
+    try {
+      return typeof b.nativeIsAvailable !== 'function' || !!b.nativeIsAvailable();
+    } catch (_) { return false; }
+  };
+
+  P._nativeCall = function (name, a, b2, c, d, e) {
+    const bridge = P._nativeBridge();
+    if (!bridge || typeof bridge[name] !== 'function') return undefined;
+    try { return bridge[name](a, b2, c, d, e); } catch (_) { return undefined; }
+  };
+
+  P._nativeDispatch = function (type) {
+    try { els.video.dispatchEvent(new Event(type)); }
+    catch (_) {
+      try {
+        const ev = document.createEvent('Event');
+        ev.initEvent(type, false, false);
+        els.video.dispatchEvent(ev);
+      } catch (__) { /* stub element without dispatch */ }
+    }
+  };
+
+  // Quality args for nativePlay / nativeSetQuality:
+  // { maxHeight, maxBitrateKbps, exactHeight }, 0 = unset.
+  // Mirrors the WebView engines: Force Low = exact lowest rung,
+  // a manual pick = exact that rung, a fixed pref (480 default)
+  // = exactHeight pref (Kotlin takes the closest rung at or
+  // below), Auto = height+bitrate cap (720p/2500, mini/PiP
+  // 480p/1200, stall ladder _dashCapKbps can only lower it).
+  P._nativeQualityArgs = function () {
+    const levels = (P.levels && P.levels.length) ? P.levels : null;
+    if (P.forceLow) {
+      if (levels) {
+        let lo = levels[0];
+        levels.forEach((l) => { if (l.height < lo.height) lo = l; });
+        return { maxHeight: 0, maxBitrateKbps: 0, exactHeight: lo.height };
+      }
+      return { maxHeight: 480, maxBitrateKbps: 800, exactHeight: 0 };
+    }
+    if (P.qualityPick != null && levels && levels[P.qualityPick]) {
+      return { maxHeight: 0, maxBitrateKbps: 0, exactHeight: levels[P.qualityPick].height };
+    }
+    if (P.qualityPref === 'auto') {
+      const mini = P.mini || P._pipMode;
+      const capK = mini ? 1200 : 2500;
+      return {
+        maxHeight: mini ? 480 : 720,
+        maxBitrateKbps: Math.min(capK, P._dashCapKbps || capK),
+        exactHeight: 0,
+      };
+    }
+    const want = parseInt(P.qualityPref, 10);
+    if (isFinite(want) && want > 0) return { maxHeight: 0, maxBitrateKbps: 0, exactHeight: want };
+    return { maxHeight: 720, maxBitrateKbps: 2500, exactHeight: 0 };
+  };
+
+  P._nativeSendQuality = function (q) {
+    const key = q.maxHeight + '|' + q.maxBitrateKbps + '|' + q.exactHeight;
+    if (key === P._nativeQualityKey) return;
+    P._nativeQualityKey = key;
+    P._nativeCall('nativeSetQuality', q.maxHeight, q.maxBitrateKbps, q.exactHeight);
+  };
+
+  // Video-element shim, installed once on first native attach.
+  // While _nativeActive the getters report _nativeState and the
+  // setters drive the bridge; otherwise every property falls
+  // through to the element's own prototype descriptor, so the
+  // WebView engines (fallback / desktop) see a plain <video>.
+  // paused is INTENT (playWhenReady), not isPlaying: Media3
+  // reports playing=false while buffering, and a buffering stall
+  // must not read as a user pause to the watchdog / play glyph.
+  P._installNativeShim = function () {
+    if (P._nativeShimInstalled) return true;
+    const v = els.video;
+    const shadow = {};
+    const protoDesc = (prop) => {
+      let o = Object.getPrototypeOf(v);
+      while (o) {
+        const d = Object.getOwnPropertyDescriptor(o, prop);
+        if (d) return d;
+        o = Object.getPrototypeOf(o);
+      }
+      return null;
+    };
+    const define = (prop, getNative, setNative) => {
+      const desc = protoDesc(prop);
+      try {
+        Object.defineProperty(v, prop, {
+          configurable: true,
+          enumerable: true,
+          get() {
+            if (P._nativeActive && P._nativeState) return getNative(P._nativeState);
+            if (desc && typeof desc.get === 'function') return desc.get.call(v);
+            if (desc && 'value' in desc) return desc.value;
+            return shadow[prop];
+          },
+          set(x) {
+            if (P._nativeActive && P._nativeState) {
+              if (setNative) setNative(x, P._nativeState);
+              else shadow[prop] = x;
+              return;
+            }
+            if (desc && typeof desc.set === 'function') { desc.set.call(v, x); return; }
+            shadow[prop] = x;
+          },
+        });
+        return true;
+      } catch (_) { return false; }
+    };
+    let ok = true;
+    ok = define('paused', (s) => s.pausedIntent || s.ended) && ok;
+    ok = define('ended', (s) => !!s.ended) && ok;
+    ok = define('currentTime', (s) => s.position || 0, (x, s) => {
+      const t = Math.max(0, Number(x) || 0);
+      s.position = t; // optimistic; the state ticker confirms
+      P._nativeCall('nativeSeek', t);
+    }) && ok;
+    ok = define('duration', (s) => s.duration) && ok;
+    ok = define('buffered', (s) => {
+      const end = s.buffered || 0;
+      const start = Math.max(0, Math.min(s.position || 0, end));
+      return {
+        length: end > 0 ? 1 : 0,
+        start: () => start,
+        end: () => end,
+      };
+    }) && ok;
+    // Seekable window for the DVR seekbar / timeshift: the
+    // native window duration when finite (live window / VOD),
+    // empty otherwise — no fake seek.
+    ok = define('seekable', (s) => {
+      const end = (isFinite(s.duration) && s.duration > 0) ? s.duration : 0;
+      return { length: end > 0 ? 1 : 0, start: () => 0, end: () => end };
+    }) && ok;
+    // readyState: buffering reads 2 (spinner paint + watchdog
+    // no-advance path, never the readyState<2 blindness), a
+    // framed/paused picture reads 4, pre-frame idle reads 0.
+    ok = define('readyState', (s) => (s.buffering ? 2 : (s.playing || s.framed || s.ended) ? 4 : 0)) && ok;
+    ok = define('videoWidth', (s) => s.videoWidth || 0) && ok;
+    ok = define('videoHeight', (s) => s.videoHeight || 0) && ok;
+    ok = define('playbackRate', (s) => s.speed || 1, (x, s) => {
+      const rate = Number(x) || 1;
+      if (rate === s.speed) return;
+      s.speed = rate;
+      P._nativeCall('nativeSetSpeed', rate);
+      P._nativeDispatch('ratechange'); // live 1x lock re-checks here
+    }) && ok;
+    ok = define('volume', (s) => s.volume, (x, s) => {
+      s.volume = Math.max(0, Math.min(1, Number(x) || 0));
+      P._nativeCall('nativeSetVolume', s.volume, !!s.muted);
+      P._nativeDispatch('volumechange');
+    }) && ok;
+    ok = define('muted', (s) => !!s.muted, (x, s) => {
+      s.muted = !!x;
+      P._nativeCall('nativeSetVolume', s.volume, s.muted);
+      P._nativeDispatch('volumechange');
+    }) && ok;
+    // play()/pause() keep the element contract: play returns a
+    // promise, both fire their DOM event so chrome/media keys
+    // paint from the same listeners as the WebView engines.
+    const playDesc = protoDesc('play');
+    const pauseDesc = protoDesc('pause');
+    try {
+      Object.defineProperty(v, 'play', {
+        configurable: true, writable: true,
+        value: function () {
+          if (P._nativeActive && P._nativeState) {
+            const wasPaused = P._nativeState.pausedIntent;
+            P._nativeState.pausedIntent = false;
+            P._nativeState.ended = false;
+            P._nativeCall('nativeResume');
+            if (wasPaused) P._nativeDispatch('play');
+            return Promise.resolve();
+          }
+          if (playDesc && typeof playDesc.value === 'function') return playDesc.value.call(v);
+          return Promise.resolve();
+        },
+      });
+      Object.defineProperty(v, 'pause', {
+        configurable: true, writable: true,
+        value: function () {
+          if (P._nativeActive && P._nativeState) {
+            const wasPaused = P._nativeState.pausedIntent;
+            P._nativeState.pausedIntent = true;
+            P._nativeCall('nativePause');
+            if (!wasPaused) P._nativeDispatch('pause');
+            return;
+          }
+          if (pauseDesc && typeof pauseDesc.value === 'function') pauseDesc.value.call(v);
+        },
+      });
+    } catch (_) { ok = false; }
+    P._nativeShimInstalled = ok;
+    return ok;
+  };
+
+  // Attach the native engine for this load. Returns true when
+  // native owns the load (including a DRM failover it started),
+  // false when the caller must attach the WebView engine.
+  P._attachNative = async function (url, gen, kind, drm) {
+    ++P._attachSeq; // invalidate any vendor attach still loading
+    const scheme = drm && drm.scheme ? String(drm.scheme).toLowerCase() : '';
+    let drmJson = '';
+    if (scheme && scheme !== 'clearkey') {
+      const name = scheme === 'widevine' ? 'Widevine' : scheme;
+      P._drmFailover(gen,
+        'This stream needs ' + name + ' DRM',
+        'This build has no ' + name + ' CDM, so the protected stream cannot be played here. Try another stream.');
+      return true;
+    }
+    if (scheme === 'clearkey') {
+      const keys = (drm.keys || []).filter((pair) => pair
+        && /^[0-9a-fA-F]{32}$/.test(pair.kid || '')
+        && /^[0-9a-fA-F]{32}$/.test(pair.key || ''));
+      if (!keys.length) {
+        P._drmFailover(gen,
+          'Protected stream, no keys',
+          'The stream is ClearKey-protected but no usable key arrived with it. Try another stream.');
+        return true;
+      }
+      drmJson = JSON.stringify({
+        scheme: 'clearkey',
+        keys: keys.map((pair) => ({ kid: pair.kid, key: pair.key })),
+      });
+    }
+    // Past the DRM gates: this load is really attaching, so a
+    // later server switch may freeze again (open() suppression
+    // must survive a DRM failover into the next server).
+    P._nativeSuppressFreeze = false;
+    if (!P._installNativeShim()) return false;
+    const v = els.video;
+    // Carry volume/mute/speed over the switch (reads the old
+    // native state when already active, the element otherwise).
+    const volume = (typeof v.volume === 'number' && isFinite(v.volume)) ? v.volume : 1;
+    const muted = !!v.muted;
+    const speed = (P.ctx && P.ctx.isLive) ? 1 : (v.playbackRate || P.speed || 1);
+    P._resetDashCap(); // stall ladder is per-load, native included
+    P.levels = null;
+    P._nativeState = {
+      playing: false, playIntent: false, buffering: true, ended: false, framed: false,
+      pausedIntent: false, position: 0,
+      duration: (P.ctx && P.ctx.isLive) ? Infinity : NaN,
+      buffered: 0, videoWidth: 0, videoHeight: 0,
+      currentHeight: 0, currentBitrate: 0,
+      volume, muted, speed,
+    };
+    P._nativeActive = true;
+    P._nativeLoad = { url, kind, drm, gen };
+    P._nativeLiveOffset = null;
+    P._nativeVisible = null;
+    P._nativeRectKey = '';
+    P._nativeRectPrev = null;
+    P._stopping = false;
+    document.body.classList.add('native-player');
+    P._renderMenu();
+    P._syncNativeRect(true); // surface from a previous load lands right first
+    const q = P._nativeQualityArgs();
+    let ok = false;
+    try {
+      ok = !!P._nativeBridge().nativePlay(
+        url, kind, drmJson, !!(P.ctx && P.ctx.isLive),
+        q.maxHeight, q.maxBitrateKbps, q.exactHeight,
+        0, speed, volume, muted, P._bufferPref());
+    } catch (_) { ok = false; }
+    if (!ok) {
+      // Refused: WebView engine for this load, no toast. The
+      // freeze frame (if any) stays up over the element.
+      P._nativeLoad = null;
+      P._nativeDeactivateForWebview();
+      return false;
+    }
+    P._nativeSurfaceAlive = true;
+    P._nativeQualityKey = q.maxHeight + '|' + q.maxBitrateKbps + '|' + q.exactHeight;
+    P._setStage('First frame…');
+    P._startNativeRectSync();
+    P._syncNativeRect(true);
+    P._paintPlay();
+    P._paintMute();
+    P._armStallTimer();
+    return true;
+  };
+
+  // WebView engine takes over (fallback): pause + hide the
+  // native surface, drop the hole-punch class, unshim by
+  // deactivating. The player object stays alive (paused) so
+  // the freeze frame survives until the new engine frames;
+  // close() still nativeStops it via _nativeSurfaceAlive.
+  P._nativeDeactivateForWebview = function () {
+    P._nativeActive = false;
+    P._stopNativeRectSync();
+    document.body.classList.remove('native-player');
+    if (P._nativeState) P._nativeState.pausedIntent = true;
+    if (P._nativeSurfaceAlive) {
+      P._nativeCall('nativePause');
+      P._nativeCall('nativeSetVisible', false);
+      P._nativeVisible = false;
+    }
+  };
+
+  // Final release (close only): nativeStop clears the freeze
+  // Kotlin-side too; _clearFreeze after it is idempotent.
+  P._nativeFinalStop = function () {
+    const hadSurface = P._nativeSurfaceAlive;
+    P._nativeActive = false;
+    P._nativeLoad = null;
+    P._stopNativeRectSync();
+    document.body.classList.remove('native-player');
+    if (hadSurface) P._nativeCall('nativeStop');
+    P._nativeSurfaceAlive = false;
+    P._nativeVisible = false;
+    P._nativeFreezeOn = false;
+    P._nativeRectKey = '';
+    P._nativeRectPrev = null;
+    P._nativeQualityKey = '';
+  };
+
+  /* Rect sync: the surface must sit exactly under the <video>
+     box on every surface — watch slot (scrolls, then sticks),
+     fullscreen, mini (drag), PiP (rect IS the PiP window),
+     multi-view tile (adopted element). rAF while native is
+     active; the bridge only hears about real (>1px) moves.
+     Resize mode mirrors the aspect CSS object-fit: Fit Screen
+     contain (0), Stretch + ratio presets fill their box (1),
+     Crop cover (2, the only cut). PiP / multi-view tile CSS is
+     contain regardless of aspect, so those force fit. */
+  P._nativeResizeMode = function () {
+    if (P._pipMode || P._mvAdopted) return 0;
+    const aspect = normAspect(P.aspectRatio);
+    if (aspect === 'Crop') return 2;
+    if (aspect === 'Stretch') return 1;
+    if (aspect === 'Fit Screen') return 0;
+    return 1; // ratio preset: largest box of that shape, fill
+  };
+
+  P._syncNativeRect = function (force) {
+    if (!P._nativeActive) return;
+    // Surround behind the hole follows the app theme.
+    const dark = document.documentElement.dataset.theme !== 'light';
+    if (dark !== P._nativeBackdropDark) {
+      P._nativeBackdropDark = dark;
+      P._nativeCall('nativeSetBackdrop', dark);
+    }
+    let r = null;
+    try { r = els.video.getBoundingClientRect(); } catch (_) { r = null; }
+    const visible = !!(r && r.width > 0 && r.height > 0
+      && !(els.root.hidden && !P._mvAdopted));
+    if (visible !== P._nativeVisible) {
+      P._nativeVisible = visible;
+      P._nativeCall('nativeSetVisible', visible);
+    }
+    if (!visible) return;
+    const dpr = window.devicePixelRatio || 1;
+    const l = Math.round(r.left * dpr);
+    const t = Math.round(r.top * dpr);
+    const rr = Math.round(r.right * dpr);
+    const bb = Math.round(r.bottom * dpr);
+    const mode = P._nativeResizeMode();
+    const prev = P._nativeRectPrev;
+    if (!force && prev && prev.mode === mode
+      && Math.abs(l - prev.l) <= 1 && Math.abs(t - prev.t) <= 1
+      && Math.abs(rr - prev.r) <= 1 && Math.abs(bb - prev.b) <= 1) return;
+    P._nativeRectPrev = { l, t, r: rr, b: bb, mode };
+    P._nativeRectKey = [l, t, rr, bb, mode].join('|');
+    P._nativeCall('nativeSetRect', l, t, rr, bb, mode);
+  };
+
+  P._startNativeRectSync = function () {
+    if (P._nativeRectRaf || typeof requestAnimationFrame !== 'function') return;
+    const tick = () => {
+      P._nativeRectRaf = 0;
+      if (!P._nativeActive) return;
+      P._syncNativeRect();
+      P._nativeRectRaf = requestAnimationFrame(tick);
+    };
+    P._nativeRectRaf = requestAnimationFrame(tick);
+  };
+
+  P._stopNativeRectSync = function () {
+    if (P._nativeRectRaf && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(P._nativeRectRaf);
+    }
+    P._nativeRectRaf = 0;
+  };
+
+  P._nativeOnFirstFrame = function () {
+    if (!P._nativeActive || !P._nativeState) return;
+    P._nativeState.framed = true;
+    P._nativeDispatch('loadeddata'); // _noteFirstFrame + freeze clear
+    P._nativeDispatch('canplay');
+  };
+
+  P._nativeOnEnded = function () {
+    if (!P._nativeActive || !P._nativeState) return;
+    const s = P._nativeState;
+    if (s.ended) return;
+    s.ended = true;
+    s.playing = false;
+    s.buffering = false;
+    s.pausedIntent = true;
+    P._nativeDispatch('ended'); // media keys; live EOF ladder reads paused+ended
+    P._paintPlay();
+  };
+
+  P._nativeOnError = function () {
+    if (!P._nativeActive || !P._nativeLoad) return;
+    const load = P._nativeLoad;
+    if (load.gen !== P._gen) return;
+    if (!P._framedThisLoad() && !(P._nativeState && P._nativeState.framed)) {
+      // Never framed: the native engine cannot play this one —
+      // fall back ONCE to the WebView engine for the same
+      // url/kind, no toast, freeze stays up. The gen flag stops
+      // a native retry loop inside this load.
+      P._nativeFailedGen = load.gen;
+      P._nativeLoad = null;
+      P._nativeDeactivateForWebview();
+      P._setStage('Manifest…');
+      if (load.kind === 'dash') P._attachDash(load.url, load.gen, load.drm);
+      else if (load.kind === 'mp4') P._attachMp4(load.url, load.gen);
+      else if (load.kind === 'ts') P._attachMpegTs(load.url, load.gen);
+      else P._attachHls(load.url, load.gen);
+      return;
+    }
+    // Framed, then died: the shared failover / re-resolve
+    // ladder owns it, exactly like an engine fatal error.
+    P._escalateRecovery();
+  };
+
+  P._nativeOnState = function (ev) {
+    if (!P._nativeActive || !P._nativeState) return;
+    const s = P._nativeState;
+    const prev = {
+      playing: s.playing, playIntent: s.playIntent, buffering: s.buffering, ended: s.ended,
+      position: s.position, buffered: s.buffered,
+      videoWidth: s.videoWidth, videoHeight: s.videoHeight,
+      currentHeight: s.currentHeight,
+    };
+    if (typeof ev.position === 'number' && isFinite(ev.position)) {
+      s.position = Math.max(0, ev.position);
+    }
+    // JSON cannot carry Infinity: null/0 duration is "unknown"
+    // (live reads Infinity, VOD NaN — the element contract).
+    if (typeof ev.duration === 'number' && isFinite(ev.duration) && ev.duration > 0) {
+      s.duration = ev.duration;
+    } else if (ev.duration == null || ev.duration === 0) {
+      s.duration = (P.ctx && P.ctx.isLive) ? Infinity : NaN;
+    }
+    if (typeof ev.buffered === 'number' && isFinite(ev.buffered)) {
+      s.buffered = Math.max(0, ev.buffered);
+    }
+    if (typeof ev.videoWidth === 'number') s.videoWidth = ev.videoWidth || 0;
+    if (typeof ev.videoHeight === 'number') s.videoHeight = ev.videoHeight || 0;
+    if (typeof ev.currentHeight === 'number') s.currentHeight = ev.currentHeight || 0;
+    if (typeof ev.currentBitrate === 'number') s.currentBitrate = ev.currentBitrate || 0;
+    s.buffering = !!ev.buffering;
+    // Kotlin `playing` is playWhenReady intent (true while
+    // buffering); the element contract's playing is actually
+    // rendering. Gate on !buffering or the first buffering state
+    // would clear the spinner and stamp a first frame that has
+    // not happened (and disarm the pre-frame error fallback).
+    s.playIntent = !!ev.playing;
+    s.playing = !!ev.playing && !s.buffering;
+    if (ev.ended && !prev.ended) { P._nativeOnEnded(); return; }
+    if (s.playing) s.framed = true;
+    // External pause (audio focus / system): framed, not
+    // buffering, not ended, was playing, now is not. Buffering
+    // stalls report buffering=true and never land here.
+    let externalPause = false;
+    if (!s.playIntent && !s.buffering && s.framed && (prev.playing || prev.playIntent) && !s.pausedIntent) {
+      s.pausedIntent = true;
+      externalPause = true;
+    }
+    // Level ladder: only a real change re-applies quality pref
+    // + caps and re-renders the sheet (anti-flicker).
+    let levelsChanged = false;
+    if (Array.isArray(ev.levels) && ev.levels.length) {
+      const levels = ev.levels
+        .map((l) => ({
+          height: (l && l.height) || 0,
+          bitrate: (l && l.bitrate) || 0,
+          width: (l && l.width) || 0,
+        }))
+        .filter((l) => l.height > 0 || l.bitrate > 0);
+      const key = levels.map((l) => l.height + ':' + l.bitrate).join(',');
+      const oldKey = (P.levels || []).map((l) => l.height + ':' + l.bitrate).join(',');
+      if (levels.length && key !== oldKey) {
+        P.levels = levels;
+        levelsChanged = true;
+        if (P._diag && !P._diag.tManifest) P._diag.tManifest = performance.now();
+      }
+    }
+    if (levelsChanged) {
+      P._applyQualityPref();
+      if (P.mini || P._pipMode) P._applyMiniQualityCap();
+      else P._applyMobileQualityCap();
+      P._renderMenu();
+    }
+    const dimsChanged = s.videoWidth !== prev.videoWidth
+      || s.videoHeight !== prev.videoHeight;
+    if (dimsChanged && s.videoWidth > 0) {
+      if (!prev.videoWidth) P._nativeDispatch('loadedmetadata');
+      P._nativeDispatch('resize'); // quality badge follows the picture
+      P._syncPip(); // PiP aspect follows the real dimensions
+    } else if (s.currentHeight !== prev.currentHeight) {
+      P._paintQualityBadge();
+    }
+    if (levelsChanged) P._paintQualityBadge();
+    // Learn the live-edge offset while playing at the edge so
+    // _livePosition can report drift honestly (see there).
+    if (P.ctx && P.ctx.isLive && s.playing && !s.buffering && s.framed
+      && !P._behindLive && !P._userPaused
+      && isFinite(s.duration) && s.duration > 0) {
+      const offset = s.duration - s.position;
+      if (offset >= 0 && offset < 3600
+        && (P._nativeLiveOffset == null
+          || Math.abs(offset - P._nativeLiveOffset) < 2)) {
+        P._nativeLiveOffset = offset;
+      }
+    }
+    // Synthetic element events, state already updated so every
+    // listener reads the new values through the shim.
+    if (s.buffering && !prev.buffering && !s.ended && !s.pausedIntent) {
+      P._nativeDispatch('waiting');
+    }
+    if (externalPause) P._nativeDispatch('pause');
+    if (s.playing && !prev.playing && !s.pausedIntent) {
+      P._nativeDispatch('play');
+      P._nativeDispatch('playing'); // progress truth: spinner/stage/error clear
+    } else if (s.playing && s.position > prev.position + 0.05) {
+      P._nativeDispatch('timeupdate');
+    }
+    if (s.buffered > prev.buffered + 0.05) P._nativeDispatch('progress');
+    if (s.framed && Math.abs(s.position - prev.position) > 2.5 && prev.position > 0) {
+      P._nativeDispatch('seeked');
+    }
+  };
+
+  // Kotlin -> JS event sink (JSON string per the bridge spec).
+  window.__vertexNativeEvent = function (json) {
+    let ev = null;
+    try { ev = (typeof json === 'string') ? JSON.parse(json) : json; }
+    catch (_) { return; }
+    if (!ev || !ev.type) return;
+    if (ev.type === 'state') P._nativeOnState(ev);
+    else if (ev.type === 'firstFrame') P._nativeOnFirstFrame();
+    else if (ev.type === 'error') P._nativeOnError(ev);
+    else if (ev.type === 'ended') P._nativeOnEnded();
+  };
+
   P._autoplayBlocked = function (err) {
     // AbortError = play() interrupted by a new load/pause, not an
     // autoplay block — muting + toasting for it was the spurious
@@ -2604,7 +3304,7 @@
   // Settings page preference (auto / 1080 / 720 / 480) and Force Low
   // Quality: applied once the level list exists.
   P.setQualityPref = function (pref, forceLow) {
-    P.qualityPref = pref || 'auto';
+    P.qualityPref = pref || '480';
     P.forceLow = !!forceLow;
     P._applyQualityPref();
   };
@@ -2653,6 +3353,32 @@
   };
 
   P._applyQualityPref = function () {
+    if (P._nativeActive) {
+      // Same pick bookkeeping as the WebView engines (the sheet
+      // tick must name the rung the pref locked), then one
+      // deduped nativeSetQuality with the computed args.
+      const infos = P.levels;
+      if (infos && infos.length) {
+        if (P.forceLow) {
+          let lowest = 0;
+          infos.forEach((l, i) => { if (l.height < infos[lowest].height) lowest = i; });
+          P.qualityPick = lowest;
+        } else if (P.qualityPick == null && P.qualityPref !== 'auto') {
+          const want = parseInt(P.qualityPref, 10);
+          let best = -1;
+          infos.forEach((l, i) => {
+            if (l.height <= want && (best < 0 || l.height > infos[best].height)) best = i;
+          });
+          if (best < 0) {
+            best = 0;
+            infos.forEach((l, i) => { if (l.height < infos[best].height) best = i; });
+          }
+          P.qualityPick = P._guardTopLock(best);
+        }
+      }
+      P._nativeSendQuality(P._nativeQualityArgs());
+      return;
+    }
     if (P.dash) {
       const infos = P.levels;
       if (!infos || !infos.length) return;
@@ -2675,7 +3401,10 @@
       infos.forEach((l, i) => {
         if (l.height <= want && (best < 0 || l.height > infos[best].height)) best = i;
       });
-      best = best < 0 ? 0 : best;
+      if (best < 0) { // every level above the default: lowest one
+        best = 0;
+        infos.forEach((l, i) => { if (l.height < infos[best].height) best = i; });
+      }
       best = P._guardTopLock(best);
       P._dashSetAuto(false);
       P._dashSetLevel(best);
@@ -2698,7 +3427,11 @@
     P.levels.forEach((l, i) => {
       if (l.height <= want && (best < 0 || l.height > P.levels[best].height)) best = i;
     });
-    best = P._guardTopLock(best < 0 ? 0 : best);
+    if (best < 0) { // every level above the default: lowest one
+      best = 0;
+      P.levels.forEach((l, i) => { if (l.height < P.levels[best].height) best = i; });
+    }
+    best = P._guardTopLock(best);
     hls.currentLevel = best;
     P.qualityPick = best;
   };
@@ -2715,18 +3448,40 @@
   // Quality / audio selection, engine-agnostic: hls.js levels and
   // dash.js bitrate-info lists are both indexed the same way.
   P._setQualityAuto = function () {
+    if (P._nativeActive) {
+      P.qualityPick = null;
+      P._resetDashCap();
+      // Auto on mobile stays decode-capped; a fixed pref's Auto
+      // tap uncaps, exactly like the hls.js branch below.
+      if (P.qualityPref === 'auto') P._applyMobileQualityCap();
+      else P._nativeSendQuality({ maxHeight: 0, maxBitrateKbps: 0, exactHeight: 0 });
+      P._paintQualityBadge(); // AUTO tag returns
+      return;
+    }
     if (P.dash) {
       P._resetDashCap();
       P._dashSetAuto(true);
-      try { P.dash.updateSettings({ streaming: { abr: { maxBitrate: { video: 2500 } } } }); } catch (_) {}
+      const capKbps = (P._isMobile() && (P.mini || P._pipMode)) ? 1200 : 2500;
+      try { P.dash.updateSettings({ streaming: { abr: { maxBitrate: { video: capKbps } } } }); } catch (_) {}
     }
     else if (P.hls) P.hls.currentLevel = -1;
     P.qualityPick = null;
+    P._applyMobileQualityCap(); // Auto on mobile stays decode-capped
     P._paintQualityBadge(); // AUTO tag returns
   };
 
   P._setQualityLevel = function (i) {
     i = P._guardTopLock(i);
+    if (P._nativeActive) {
+      P.qualityPick = i;
+      const lvl = P.levels && P.levels[i];
+      P._nativeSendQuality({
+        maxHeight: 0, maxBitrateKbps: 0,
+        exactHeight: lvl ? lvl.height : 0,
+      });
+      P._paintQualityBadge(); // AUTO tag drops on a fixed pick
+      return;
+    }
     if (P.dash) {
       try { P.dash.updateSettings({ streaming: { abr: { maxBitrate: { video: -1 } } } }); } catch (_) {}
       P._dashSetAuto(false);
@@ -3250,58 +4005,95 @@
     if (pos && isFinite(pos.x) && isFinite(pos.y)) P._setMiniPos(pos.x, pos.y, false);
     else P._clearMiniPosInline(); // CSS default: bottom-right corner
   };
-  // Mini quality cap (Shihab 2026-12-25: in-app mini laggy,
-  // system PiP smooth). The box is 320 CSS px, but mobile HLS
-  // runs capLevelToPlayerSize:false, so a 1080p rendition was
-  // decoded + downscaled into it every frame over the page.
-  // Auto quality caps at 720p in mini (indistinguishable at
-  // that size) and full Auto returns on expand; a manual
-  // quality pick is the user's and stays untouched. DASH caps
-  // by bitrate (dash.js abr.maxBitrate, -1 = unlimited).
-  P._miniCapLevel = function (maxH) {
-    maxH = maxH || 720;
+  // Mobile Auto decode cap (low-end lag, Shihab 2027-01-02:
+  // player/PiP/mini all laggy, Sportzfy smooth). Sportzfy is
+  // native Media3 on a Surface; VertexTV decodes through the
+  // WebView (hls.js/dash.js MSE), so Auto must not hand the
+  // WebView a rendition the phone then downscales every frame.
+  // Height alone was not enough: a 720p rung can still be
+  // 8 Mbps, and fullscreen Auto climbed to 1080p. Auto now caps
+  // height AND bitrate: portrait/fullscreen <=720p/2500 kbps,
+  // mini/PiP <=480p/1200 kbps. A manual quality pick or a
+  // non-Auto preference is the user's and lifts every cap.
+  P._miniCapLevel = function (maxH, maxKbps) {
+    maxH = maxH || 480;
+    maxKbps = maxKbps || 1200;
     if (!P.levels || !P.levels.length) return -1;
     let best = -1;
     P.levels.forEach((l, i) => {
       const h = l.height || 0;
-      if (h && h <= maxH && (best < 0 || h > (P.levels[best].height || 0))) best = i;
+      const kbps = l.bitrate ? l.bitrate / 1000 : 0;
+      if (h && h <= maxH && (!kbps || kbps <= maxKbps)
+          && (best < 0 || h > (P.levels[best].height || 0)
+            || (h === (P.levels[best].height || 0)
+              && kbps > (P.levels[best].bitrate || 0) / 1000))) best = i;
     });
     if (best >= 0) return best;
-    // Every rendition is above 720p (or heights unknown):
-    // cap to the lowest rung there is.
+    // No rung fits both caps (single FHD server, unknown
+    // heights): cap to the cheapest rung there is — lowest
+    // height, then lowest bitrate — never the top.
     let lowest = 0;
     P.levels.forEach((l, i) => {
-      if ((l.height || 0) && (l.height || 0) < (P.levels[lowest].height || 0)) lowest = i;
+      const h = l.height || 0, lh = P.levels[lowest].height || 0;
+      if ((h && (!lh || h < lh))
+          || (h === lh && (l.bitrate || 0) < (P.levels[lowest].bitrate || 0))) lowest = i;
     });
     return lowest;
   };
-  // Mobile Auto decode cap (lag fix 2026-12-27): HLS Auto was
-  // uncapped on mobile, so ABR climbed to 1080p/4K in the small
-  // portrait slot and the phone decoded+downscaled every frame.
-  // Portrait <=720p, fullscreen <=1080p; manual pick lifts it.
   P._applyMobileQualityCap = function () {
-    if (!P._isMobile() || P.qualityPick != null || P.qualityPref !== 'auto' || !P.hls) return;
-    if (P.mini || P._pipMode) { P._applyMiniQualityCap(); return; }
-    const cap = P._miniCapLevel(P._fsOn ? 1080 : 720);
-    if (cap < 0) return;
-    const stall = (typeof P._autoCapLevel === 'number') ? P._autoCapLevel : -1;
-    try { P.hls.autoLevelCapping = (stall >= 0 && stall < cap) ? stall : cap; } catch (_) {}
-  };
-  P._applyMiniQualityCap = function () {
     if (!P._isMobile() || P.qualityPick != null || P.qualityPref !== 'auto') return;
+    if (P.mini || P._pipMode) { P._applyMiniQualityCap(); return; }
+    if (P._nativeActive) {
+      P._nativeSendQuality({
+        maxHeight: 720,
+        maxBitrateKbps: Math.min(2500, P._dashCapKbps || 2500),
+        exactHeight: 0,
+      });
+      return;
+    }
     if (P.hls) {
-      const cap = P._miniCapLevel();
+      const cap = P._miniCapLevel(720, 2500);
       if (cap < 0) return;
-      // A stall cap below the mini cap is stricter: keep it.
       const stall = (typeof P._autoCapLevel === 'number') ? P._autoCapLevel : -1;
-      try { P.hls.autoLevelCapping = (stall >= 0 && stall < cap) ? stall : cap; } catch (_) { /* best-effort */ }
+      try { P.hls.autoLevelCapping = (stall >= 0 && stall < cap) ? stall : cap; } catch (_) {}
     } else if (P.dash && typeof P.dash.updateSettings === 'function') {
       try {
         P.dash.updateSettings({ streaming: { abr: { maxBitrate: { video: Math.min(2500, P._dashCapKbps || 2500) } } } });
       } catch (_) { /* best-effort */ }
     }
   };
+  P._applyMiniQualityCap = function () {
+    if (!P._isMobile() || P.qualityPick != null || P.qualityPref !== 'auto') return;
+    if (P._nativeActive) {
+      P._nativeSendQuality({
+        maxHeight: 480,
+        maxBitrateKbps: Math.min(1200, P._dashCapKbps || 1200),
+        exactHeight: 0,
+      });
+      return;
+    }
+    if (P.hls) {
+      const cap = P._miniCapLevel(480, 1200);
+      if (cap < 0) return;
+      // A stall cap below the mini cap is stricter: keep it.
+      const stall = (typeof P._autoCapLevel === 'number') ? P._autoCapLevel : -1;
+      try { P.hls.autoLevelCapping = (stall >= 0 && stall < cap) ? stall : cap; } catch (_) { /* best-effort */ }
+    } else if (P.dash && typeof P.dash.updateSettings === 'function') {
+      // DASH mini/PiP previously kept the full 2500 kbps cap —
+      // the small box decoded the same rung as fullscreen.
+      try {
+        P.dash.updateSettings({ streaming: { abr: { maxBitrate: { video: Math.min(1200, P._dashCapKbps || 1200) } } } });
+      } catch (_) { /* best-effort */ }
+    }
+  };
   P._liftMiniQualityCap = function () {
+    if (P._nativeActive) {
+      // Back to the portrait/fullscreen cap, not uncapped. A
+      // fixed pref / manual pick was never mini-capped, so its
+      // exact rung stands untouched.
+      if (P.qualityPref === 'auto' && P.qualityPick == null) P._applyMobileQualityCap();
+      return;
+    }
     if (P.hls) {
       // Restore the stall cap if one is still earned, else Auto.
       const stall = (typeof P._autoCapLevel === 'number') ? P._autoCapLevel : -1;
@@ -4342,6 +5134,11 @@
     let pos = win.end;
     if (P.hls && isFinite(P.hls.liveSyncPosition)) pos = P.hls.liveSyncPosition;
     else if (P.dash) pos = win.end - (P._liveDelayS || 12);
+    // Native: the seekable end is the window edge, playback
+    // trails it by the target live offset. That offset is
+    // learned at the edge (_nativeOnState) instead of guessed,
+    // so drift paints 0 at live and truthfully behind it.
+    else if (P._nativeActive && P._nativeLiveOffset != null) pos = win.end - P._nativeLiveOffset;
     return Math.max(win.start, Math.min(win.end, pos));
   };
 

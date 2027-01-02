@@ -2023,3 +2023,45 @@ html.mobile body.pip-mode *:not(video) {
   animation: none !important;
   transition: none !important;
 }
+
+/* Low-end playback (2027-01-02): while a stream is open, the
+   page behind/around it stops its infinite animations and the
+   featured carousel drops its permanent compositor layer.
+   Player chrome/spinner animations are untouched. */
+html.mobile body.watch-mode .live-dot,
+html.mobile body.player-mode .live-dot,
+html.mobile body.watch-mode .sk,
+html.mobile body.player-mode .sk,
+html.mobile body.watch-mode .skel,
+html.mobile body.player-mode .skel {
+  animation: none !important;
+}
+html.mobile body.watch-mode .featured-track,
+html.mobile body.player-mode .featured-track {
+  will-change: auto;
+}
+
+/* Native Media3 engine hole-punch (body.native-player, toggled
+   by player.js _attachNative/_nativeFinalStop): the native
+   surface sits BEHIND the WebView, so every background between
+   the surface and the picture must go transparent or it paints
+   over the video. That is the player root/shell/video AND every
+   ancestor of #video (watch-slot .wp-slot/.wp/.app-main, the
+   multi-view tile + overlay) — :has(#video) is exactly that
+   ancestor chain, nothing else. Chrome, buttons, sheet/popups,
+   spinner and stage keep their own backgrounds untouched; the
+   <video> element keeps its box for layout/touch and paints
+   nothing (no src in native mode). Letterbox/surround colour
+   becomes the activity window background behind the WebView.
+   PiP mode paints #000 !important on root/video (mobile.css),
+   so the PiP selectors below out-specify it. */
+html.mobile:has(body.native-player),
+html.mobile body.native-player,
+html.mobile body.native-player :has(#video),
+html.mobile body.native-player #player-root,
+html.mobile body.native-player .player-shell,
+html.mobile body.native-player #video,
+html.mobile body.native-player.pip-mode #player-root,
+html.mobile body.native-player.pip-mode #player-root video {
+  background: transparent !important;
+}

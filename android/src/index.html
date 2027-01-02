@@ -99,13 +99,21 @@ window.__loadScriptOnce = (function () {
 })();
 (function () {
   var lazy = function () {
+    // Never parse lazy scripts beside a playing stream: the
+    // force-timeout used to fire mid-match on low-end phones.
+    var v = document.getElementById('video');
+    if (v && !v.paused && !v.ended) {
+      if ('requestIdleCallback' in window) requestIdleCallback(lazy);
+      else setTimeout(lazy, 5000);
+      return;
+    }
     window.__loadScriptOnce('anifam-final.js').catch(function () {});
     window.__loadScriptOnce('multiview.js').catch(function () {});
     window.__loadScriptOnce('updater.js').then(function () {
       try { if (window.Updater) window.Updater.init(); } catch (e) {}
     }).catch(function () {});
   };
-  if ('requestIdleCallback' in window) requestIdleCallback(lazy, { timeout: 3000 });
+  if ('requestIdleCallback' in window) requestIdleCallback(lazy);
   else setTimeout(lazy, 1500);
 })();
 </script>
@@ -141,14 +149,19 @@ window.__loadVendor = (function () {
     return pending[kind];
   }
   function preload() {
-    load('hls').catch(function () {});
-    // Mobile live events are often DASH: preload it too (idle,
-    // after hls) so first play never waits on a 1 MB parse.
-    if (document.documentElement.classList.contains('mobile')) {
-      setTimeout(function () { load('dash').catch(function () {}); }, 8000);
+    // Low-end lag: dash.js is 1.1 MB of parse + heap. It used to
+    // preload unconditionally 8 s after boot, including while an
+    // HLS match was already playing. Engines now load on demand
+    // (first stream of that kind); only hls preloads, at true
+    // idle, and never beside a playing stream.
+    var v = document.getElementById('video');
+    if (v && !v.paused && !v.ended) {
+      if ('requestIdleCallback' in window) requestIdleCallback(preload);
+      return;
     }
+    load('hls').catch(function () {});
   }
-  if ('requestIdleCallback' in window) requestIdleCallback(preload, { timeout: 4000 });
+  if ('requestIdleCallback' in window) requestIdleCallback(preload);
   else setTimeout(preload, 1500);
   return load;
 })();
@@ -316,7 +329,7 @@ window.__loadVendor = (function () {
         <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.7a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5a7 7 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2l.4 2.7h4l.4-2.7a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.06-.4.1-.8.1-1.2Z"/></svg></span>
         <span class="nav-lbl">Settings</span>
       </button>
-      <span class="side-ver">VertexTV v<span id="sideVersion">2.0.21</span></span>
+      <span class="side-ver">VertexTV v<span id="sideVersion">2.0.22</span></span>
     </div>
   </aside>
   <div class="app-main">
@@ -811,9 +824,9 @@ window.__loadVendor = (function () {
               <section class="stg-section" data-section="Stream">
                 <div class="stg-section-head"><h3>Stream</h3></div>
                 <div class="stg-card">
-                  <div class="stg-row" data-search="preferred quality auto 1080p 720p 480p resolution level">
-                    <span class="pf-sw-text"><b>Preferred quality</b><em>Picked automatically from the stream's available levels.</em></span>
-                    <span class="stg-ctl"><select id="qualityPref" class="set-select" aria-label="Preferred quality"><option value="auto">Auto</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option></select></span>
+                  <div class="stg-row" data-search="default resolution preferred quality auto 1080p 720p 480p level">
+                    <span class="pf-sw-text"><b>Default resolution</b><em>Every match and channel starts at this resolution. 480p is the phone default; Auto adapts to the connection.</em></span>
+                    <span class="stg-ctl"><select id="qualityPref" class="set-select" aria-label="Default resolution"><option value="auto">Auto</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option></select></span>
                   </div>
                   <div class="stg-divider" aria-hidden="true"></div>
                   <div class="stg-row" data-search="buffer size low balanced high ahead slow connection start">
@@ -1014,7 +1027,7 @@ window.__loadVendor = (function () {
                 <div class="stg-card">
                   <div class="stg-row stg-about-brand" data-search="about vertextv version">
                     <img class="stg-about-mark brand-logo-light" src="assets/logo-tile-light.svg?v=vp2" alt="" draggable="false"><img class="stg-about-mark brand-logo-dark" src="assets/logo-tile-dark.svg?v=vp2" alt="" draggable="false">
-                    <span class="pf-sw-text"><b>VertexTV</b><em>Version <span id="aboutVersion">2.0.21</span> — live events, channels, highlights and scores, plus your own IPTV playlists, with HLS playback.</em></span>
+                    <span class="pf-sw-text"><b>VertexTV</b><em>Version <span id="aboutVersion">2.0.22</span> — live events, channels, highlights and scores, plus your own IPTV playlists, with HLS playback.</em></span>
                   </div>
                   <div class="stg-divider" aria-hidden="true"></div>
                   <div class="stg-row" data-search="updates check version upgrade">
